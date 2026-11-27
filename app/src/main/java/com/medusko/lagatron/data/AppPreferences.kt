@@ -8,6 +8,20 @@ import com.medusko.lagatron.model.PresetServer
 class AppPreferences(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("lagatron_prefs", Context.MODE_PRIVATE)
+    private val runtimePrefs: SharedPreferences =
+        context.getSharedPreferences("lagatron_runtime", Context.MODE_PRIVATE)
+
+    init {
+        // Migrate legacy transient runtime flag out of backed-up user preferences
+        if (prefs.contains(KEY_SERVICE_ACTIVE)) {
+            if (!runtimePrefs.contains(KEY_SERVICE_ACTIVE)) {
+                runtimePrefs.edit()
+                    .putBoolean(KEY_SERVICE_ACTIVE, prefs.getBoolean(KEY_SERVICE_ACTIVE, false))
+                    .apply()
+            }
+            prefs.edit().remove(KEY_SERVICE_ACTIVE).apply()
+        }
+    }
 
     companion object {
         private const val KEY_PRESET_SERVER = "preset_server"
@@ -264,8 +278,8 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putLong(KEY_INTERVAL_MS, value).apply()
 
     var isServiceRunning: Boolean
-        get() = prefs.getBoolean(KEY_SERVICE_ACTIVE, false)
-        set(value) = prefs.edit().putBoolean(KEY_SERVICE_ACTIVE, value).apply()
+        get() = runtimePrefs.getBoolean(KEY_SERVICE_ACTIVE, false)
+        set(value) = runtimePrefs.edit().putBoolean(KEY_SERVICE_ACTIVE, value).apply()
 
     private fun cleanHostInput(input: String): String = sanitizeHost(input)
 }

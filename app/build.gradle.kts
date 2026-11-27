@@ -100,6 +100,7 @@ dependencies {
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.play.services.ads)
 
+    testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)
 }
 
