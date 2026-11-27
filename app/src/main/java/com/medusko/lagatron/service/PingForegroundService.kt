@@ -10,6 +10,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
@@ -24,9 +27,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class PingForegroundService : Service() {
 
@@ -44,11 +48,7 @@ class PingForegroundService : Service() {
             val intent = Intent(context, PingForegroundService::class.java).apply {
                 action = ACTION_START
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            context.startForegroundService(intent)
         }
 
         fun manualRefresh(context: Context) {
@@ -84,10 +84,22 @@ class PingForegroundService : Service() {
 
     private lateinit var prefs: AppPreferences
     private lateinit var overlayController: OverlayController
+    private lateinit var foregroundTracker: ForegroundAppTracker
     private lateinit var notificationManager: NotificationManager
+    private lateinit var connectivityManager: ConnectivityManager
     private val serviceScope = CoroutineScope(Dispatchers.Default + Job())
     private var pingJob: Job? = null
+    private var appWatchJob: Job? = null
     private var lastResult: PingResult? = null
+
+    @Volatile
+    private var isScreenOn: Boolean = true
+
+    @Volatile
+    private var isNetworkAvailable: Boolean = true
+
+    @Volatile
+    private var isSuppressedByBlockedApp: Boolean = false
 
     // Cached notification artifacts
     private var openAppPendingIntent: PendingIntent? = null
@@ -104,14 +116,80 @@ class PingForegroundService : Service() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_SCREEN_OFF -> {
+                    isScreenOn = false
                     PingHistoryRepository.recordInterruption("Screen Off")
+                    stopAppWatcherLoop()
                     pausePingLoop()
                 }
                 Intent.ACTION_SCREEN_ON -> {
+                    isScreenOn = true
+                    isNetworkAvailable = queryHasActiveNetwork()
+                    foregroundTracker.reset()
                     if (prefs.isServiceRunning) {
                         PingHistoryRepository.recordInterruption("Screen On")
-                        startPingLoop()
+                        syncBlockedAppsState(forceRestartIfActive = true)
                     }
+                }
+            }
+        }
+    }
+
+    // Network Connectivity Callback to avoid radio/socket timeouts when offline or in Airplane Mode
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            handleConnectivityChanged(queryHasActiveNetwork())
+        }
+
+        override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+            val hasInternet = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            handleConnectivityChanged(hasInternet || queryHasActiveNetwork())
+        }
+
+        override fun onLost(network: Network) {
+            handleConnectivityChanged(queryHasActiveNetwork())
+        }
+    }
+
+    private fun queryHasActiveNetwork(): Boolean {
+        return try {
+            val active = connectivityManager.activeNetwork ?: return false
+            val caps = connectivityManager.getNetworkCapabilities(active) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun handleConnectivityChanged(available: Boolean) {
+        val previous = isNetworkAvailable
+        if (previous == available) return
+        isNetworkAvailable = available
+
+        if (!prefs.isServiceRunning) return
+
+        serviceScope.launch(Dispatchers.Main) {
+            if (!prefs.isServiceRunning) return@launch
+            if (!available) {
+                pausePingLoop()
+                PingHistoryRepository.recordInterruption("No Network")
+                val offlineResult = PingResult(
+                    latencyMs = null,
+                    isSuccess = false,
+                    host = prefs.getActiveHost()
+                )
+                lastResult = offlineResult
+                if (!isSuppressedByBlockedApp) {
+                    overlayController.updatePing(offlineResult, prefs.displayMode, prefs.appFont)
+                }
+                lastNotifiedStatus = null
+                notificationManager.notify(
+                    NOTIFICATION_ID,
+                    getOrCreateNotification("Paused (Waiting for network...)")
+                )
+            } else {
+                PingHistoryRepository.recordInterruption("Network Restored")
+                if (isScreenOn && !isSuppressedByBlockedApp) {
+                    startPingLoop()
                 }
             }
         }
@@ -121,7 +199,11 @@ class PingForegroundService : Service() {
         super.onCreate()
         prefs = AppPreferences(this)
         overlayController = OverlayController(this)
+        foregroundTracker = ForegroundAppTracker(this)
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        isNetworkAvailable = queryHasActiveNetwork()
+
         createNotificationChannel()
         initPendingIntents()
 
@@ -130,6 +212,9 @@ class PingForegroundService : Service() {
             addAction(Intent.ACTION_SCREEN_ON)
         }
         registerReceiver(screenReceiver, filter)
+        try {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback)
+        } catch (_: Exception) {}
     }
 
     private fun initPendingIntents() {
@@ -170,13 +255,19 @@ class PingForegroundService : Service() {
                 stopMonitoring()
             }
             ACTION_MANUAL_REFRESH -> {
-                serviceScope.launch {
-                    val host = prefs.getActiveHost()
-                    val result = PingEngine.ping(host)
-                    lastResult = result
-                    PingHistoryRepository.recordPing(result)
-                    overlayController.updatePing(result, prefs.displayMode, prefs.appFont)
-                    throttledUpdateNotification(result)
+                if (!isSuppressedByBlockedApp) {
+                    serviceScope.launch {
+                        val host = prefs.getActiveHost()
+                        val result = if (queryHasActiveNetwork()) {
+                            PingEngine.ping(host)
+                        } else {
+                            PingResult(latencyMs = null, isSuccess = false, host = host)
+                        }
+                        lastResult = result
+                        PingHistoryRepository.recordPing(result)
+                        overlayController.updatePing(result, prefs.displayMode, prefs.appFont)
+                        throttledUpdateNotification(result)
+                    }
                 }
             }
             ACTION_UPDATE_POSITION -> {
@@ -185,13 +276,15 @@ class PingForegroundService : Service() {
                 overlayController.setPosition(x, y)
             }
             ACTION_UPDATE_CONFIG -> {
+                overlayController.updateTouchLock(prefs.lockOverlayPosition)
                 overlayController.applyTypographyAndMode(prefs.displayMode, prefs.appFont)
                 lastResult?.let {
                     overlayController.updatePing(it, prefs.displayMode, prefs.appFont)
                 }
-                // Check if host or interval changed
-                if ((prefs.getActiveHost() != lastNotifiedHost || prefs.intervalMs != lastNotifiedInterval) && prefs.isServiceRunning) {
-                    startPingLoop()
+                if (prefs.isServiceRunning) {
+                    val hostOrIntervalChanged =
+                        prefs.getActiveHost() != lastNotifiedHost || prefs.intervalMs != lastNotifiedInterval
+                    syncBlockedAppsState(forceRestartIfActive = hostOrIntervalChanged)
                 }
             }
             else -> {
@@ -201,17 +294,27 @@ class PingForegroundService : Service() {
         return START_STICKY
     }
 
+    private fun shouldWatchForegroundApps(): Boolean {
+        return prefs.blockAppsEnabled &&
+            prefs.blockedPackages.isNotEmpty() &&
+            ForegroundAppDetector.hasUsageStatsPermission(this)
+    }
+
     private fun startMonitoring() {
         if (!Settings.canDrawOverlays(this)) {
             stopMonitoring()
             return
         }
         prefs.isServiceRunning = true
+        isScreenOn = true
+        isNetworkAvailable = queryHasActiveNetwork()
+        isSuppressedByBlockedApp = false
+        foregroundTracker.reset()
         PingHistoryRepository.setServiceRunning(true)
         PingHistoryRepository.recordInterruption("Started")
         val initialNotification = getOrCreateNotification("Starting ping monitor (${prefs.getActiveHost()})...")
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 NOTIFICATION_ID,
                 initialNotification,
@@ -221,8 +324,116 @@ class PingForegroundService : Service() {
             startForeground(NOTIFICATION_ID, initialNotification)
         }
 
-        overlayController.show()
-        startPingLoop()
+        syncBlockedAppsState(forceRestartIfActive = true)
+    }
+
+    private fun syncBlockedAppsState(forceRestartIfActive: Boolean = false) {
+        if (!prefs.isServiceRunning || !isScreenOn) return
+
+        if (!shouldWatchForegroundApps()) {
+            stopAppWatcherLoop()
+            val wasSuppressed = isSuppressedByBlockedApp
+            isSuppressedByBlockedApp = false
+            overlayController.show()
+            overlayController.updateTouchLock(prefs.lockOverlayPosition)
+            lastResult?.let { overlayController.updatePing(it, prefs.displayMode, prefs.appFont) }
+            if (isNetworkAvailable) {
+                if (wasSuppressed || forceRestartIfActive || pingJob?.isActive != true) {
+                    startPingLoop()
+                }
+            } else {
+                pausePingLoop()
+                val offlineResult = PingResult(latencyMs = null, isSuccess = false, host = prefs.getActiveHost())
+                overlayController.updatePing(offlineResult, prefs.displayMode, prefs.appFont)
+            }
+            return
+        }
+
+        val blockedSet = prefs.blockedPackages
+        val fgPkg = foregroundTracker.getForegroundPackage()
+        val shouldSuppress = fgPkg != null && fgPkg != packageName && fgPkg in blockedSet
+
+        if (shouldSuppress) {
+            if (!isSuppressedByBlockedApp) {
+                isSuppressedByBlockedApp = true
+                pausePingLoop()
+                overlayController.hide()
+                PingHistoryRepository.recordInterruption("Blocked App")
+                lastNotifiedStatus = null
+                notificationManager.notify(
+                    NOTIFICATION_ID,
+                    getOrCreateNotification("Overlay hidden in blocked app")
+                )
+            }
+        } else {
+            val wasSuppressed = isSuppressedByBlockedApp
+            isSuppressedByBlockedApp = false
+            overlayController.show()
+            overlayController.updateTouchLock(prefs.lockOverlayPosition)
+            lastResult?.let { overlayController.updatePing(it, prefs.displayMode, prefs.appFont) }
+            if (isNetworkAvailable) {
+                if (wasSuppressed || forceRestartIfActive || pingJob?.isActive != true) {
+                    startPingLoop()
+                }
+            } else {
+                pausePingLoop()
+            }
+        }
+
+        if (appWatchJob?.isActive != true) {
+            startAppWatcherLoop()
+        }
+    }
+
+    private fun startAppWatcherLoop() {
+        stopAppWatcherLoop()
+        appWatchJob = serviceScope.launch {
+            while (isActive && prefs.isServiceRunning && isScreenOn) {
+                if (!shouldWatchForegroundApps()) break
+
+                val blockedSet = prefs.blockedPackages
+                val fgPkg = foregroundTracker.getForegroundPackage()
+                val shouldSuppress = fgPkg != null && fgPkg != packageName && fgPkg in blockedSet
+
+                if (shouldSuppress && !isSuppressedByBlockedApp) {
+                    isSuppressedByBlockedApp = true
+                    pausePingLoop()
+                    PingHistoryRepository.recordInterruption("Blocked App")
+                    lastNotifiedStatus = null
+                    withContext(Dispatchers.Main) {
+                        if (isSuppressedByBlockedApp) {
+                            overlayController.hide()
+                            notificationManager.notify(
+                                NOTIFICATION_ID,
+                                getOrCreateNotification("Overlay hidden in blocked app")
+                            )
+                        }
+                    }
+                } else if (!shouldSuppress && isSuppressedByBlockedApp) {
+                    isSuppressedByBlockedApp = false
+                    PingHistoryRepository.recordInterruption("Resumed")
+                    withContext(Dispatchers.Main) {
+                        if (!isSuppressedByBlockedApp && prefs.isServiceRunning && isScreenOn) {
+                            overlayController.show()
+                            overlayController.updateTouchLock(prefs.lockOverlayPosition)
+                            lastResult?.let {
+                                overlayController.updatePing(it, prefs.displayMode, prefs.appFont)
+                            }
+                            if (isNetworkAvailable) {
+                                startPingLoop()
+                            }
+                        }
+                    }
+                }
+
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun stopAppWatcherLoop() {
+        appWatchJob?.cancel()
+        appWatchJob = null
     }
 
     private fun pausePingLoop() {
@@ -232,6 +443,8 @@ class PingForegroundService : Service() {
 
     private fun startPingLoop() {
         pausePingLoop()
+        if (isSuppressedByBlockedApp || !isNetworkAvailable) return
+
         val host = prefs.getActiveHost()
         val interval = prefs.intervalMs
         if (host != lastNotifiedHost && lastNotifiedHost.isNotEmpty()) {
@@ -242,7 +455,9 @@ class PingForegroundService : Service() {
 
         pingJob = serviceScope.launch {
             PingEngine.stream(host, interval).collect { result ->
-                if (!isActive || !prefs.isServiceRunning) return@collect
+                if (!isActive || !prefs.isServiceRunning || isSuppressedByBlockedApp || !isNetworkAvailable) {
+                    return@collect
+                }
 
                 lastResult = result
                 PingHistoryRepository.recordPing(result)
@@ -254,32 +469,27 @@ class PingForegroundService : Service() {
 
     private fun stopMonitoring() {
         prefs.isServiceRunning = false
+        isSuppressedByBlockedApp = false
         PingHistoryRepository.setServiceRunning(false)
         PingHistoryRepository.recordInterruption("Stopped")
+        stopAppWatcherLoop()
         pausePingLoop()
         overlayController.hide()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                getString(R.string.notification_channel_name),
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = getString(R.string.notification_channel_desc)
-                setShowBadge(false)
-            }
-            notificationManager.createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notification_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = getString(R.string.notification_channel_desc)
+            setShowBadge(false)
         }
+        notificationManager.createNotificationChannel(channel)
     }
 
     private fun getOrCreateNotification(statusText: String): Notification {
@@ -301,7 +511,6 @@ class PingForegroundService : Service() {
         val now = System.currentTimeMillis()
         val status = result.statusForThresholds(prefs.greenThresholdMs, prefs.orangeThresholdMs)
 
-        // Only issue notify IPC when latency status changes (e.g. Green -> Red), host changes, or after 30s
         val statusChanged = status != lastNotifiedStatus
         val hostChanged = result.host != lastNotifiedHost
         val periodElapsed = (now - lastNotificationTimeMs) > 30_000L
@@ -318,12 +527,17 @@ class PingForegroundService : Service() {
 
     override fun onDestroy() {
         prefs.isServiceRunning = false
+        isSuppressedByBlockedApp = false
         PingHistoryRepository.setServiceRunning(false)
+        stopAppWatcherLoop()
         pausePingLoop()
         serviceScope.cancel()
         overlayController.hide()
         try {
             unregisterReceiver(screenReceiver)
+        } catch (_: Exception) {}
+        try {
+            connectivityManager.unregisterNetworkCallback(networkCallback)
         } catch (_: Exception) {}
         super.onDestroy()
     }

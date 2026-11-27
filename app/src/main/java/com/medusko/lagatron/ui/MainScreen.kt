@@ -47,6 +47,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +57,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.viewinterop.AndroidView
@@ -65,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.medusko.lagatron.BuildConfig
+import com.medusko.lagatron.LagatronApp
 import com.medusko.lagatron.R
 import com.medusko.lagatron.data.PingPoint
 import com.medusko.lagatron.model.AppFont
@@ -72,6 +79,7 @@ import com.medusko.lagatron.model.DisplayMode
 import com.medusko.lagatron.model.PingResult
 import com.medusko.lagatron.model.PresetServer
 import com.medusko.lagatron.model.ThemeMode
+import com.medusko.lagatron.ui.components.BlockedAppsCard
 import com.medusko.lagatron.ui.components.DisplayModeSelector
 import com.medusko.lagatron.ui.components.OverlayPreview
 import com.medusko.lagatron.ui.components.PingGraphCard
@@ -99,6 +107,10 @@ fun MainScreen(
     greenThresholdMs: Int,
     orangeThresholdMs: Int,
     startOnBoot: Boolean,
+    lockOverlayPosition: Boolean = false,
+    blockAppsEnabled: Boolean = false,
+    blockedPackages: Set<String> = emptySet(),
+    hasUsageAccessPermission: Boolean = false,
     portraitX: Int,
     portraitY: Int,
     landscapeX: Int,
@@ -125,6 +137,10 @@ fun MainScreen(
     onFontSizeChanged: (Float) -> Unit,
     onThresholdsChanged: (greenMs: Int, orangeMs: Int) -> Unit,
     onStartOnBootToggled: (Boolean) -> Unit,
+    onLockOverlayPositionToggled: (Boolean) -> Unit = {},
+    onBlockAppsEnabledToggled: (Boolean) -> Unit = {},
+    onBlockedPackagesChanged: (Set<String>) -> Unit = {},
+    onRequestUsageAccess: () -> Unit = {},
     onPositionChanged: (isLandscape: Boolean, newX: Int, newY: Int, isUserManual: Boolean) -> Unit,
     onSwitchOrientation: (toLandscape: Boolean) -> Unit,
     intervalMs: Long = 1000L,
@@ -379,6 +395,60 @@ fun MainScreen(
                         }
                     }
                 }
+            }
+
+            // Lock Overlay Position (Touch Pass-Through) Setting Card
+            item {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Lock Overlay Position",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Pass touches through the overlay to prevent accidental drags in games and system dialogs",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+
+                        Switch(
+                            checked = lockOverlayPosition,
+                            onCheckedChange = onLockOverlayPositionToggled,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.primary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Block Overlay in Selected Apps Setting Card
+            item {
+                BlockedAppsCard(
+                    blockAppsEnabled = blockAppsEnabled,
+                    blockedPackages = blockedPackages,
+                    hasUsageAccessPermission = hasUsageAccessPermission,
+                    onBlockAppsEnabledToggled = onBlockAppsEnabledToggled,
+                    onBlockedPackagesChanged = onBlockedPackagesChanged,
+                    onRequestUsageAccess = onRequestUsageAccess
+                )
             }
 
             // Start on Boot Setting Card
@@ -686,7 +756,7 @@ private fun AboutLagatronDialog(
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = "• Release Candidate 2: Selectable app icons & dynamic telemetry controls",
+                                    text = "• Release Candidate 3: Per-app overlay blocklist (auto-hide in Netflix & chosen apps)",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -855,7 +925,7 @@ private fun AboutLagatronDialog(
 
                     // 5. FOOTER
                     Text(
-                        text = "Lagatron v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Release Candidate 2 • Built for Android 15 / Pixel • Designed & Engineered by Medusko",
+                        text = "Lagatron v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Release Candidate 3 • Built for Android 15 / Pixel • Designed & Engineered by Medusko",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
@@ -934,6 +1004,42 @@ private fun AboutResourceLink(
 
 @Composable
 fun AdBannerView(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var adsReady by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        LagatronApp.ensureMobileAdsInitialized(context) {
+            adsReady = true
+        }
+    }
+
+    if (!adsReady) return
+
+    val adView = remember(context) {
+        com.google.android.gms.ads.AdView(context).apply {
+            setAdSize(com.google.android.gms.ads.AdSize.BANNER)
+            // Google's official Test Ad Unit ID for banners
+            adUnitId = "ca-app-pub-3940256099942544/6300978111"
+            loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, adView) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> adView.resume()
+                Lifecycle.Event.ON_PAUSE -> adView.pause()
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            adView.destroy()
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -942,14 +1048,7 @@ fun AdBannerView(modifier: Modifier = Modifier) {
     ) {
         AndroidView(
             modifier = Modifier.fillMaxWidth(),
-            factory = { context ->
-                com.google.android.gms.ads.AdView(context).apply {
-                    setAdSize(com.google.android.gms.ads.AdSize.BANNER)
-                    // Google's official Test Ad Unit ID for banners
-                    adUnitId = "ca-app-pub-3940256099942544/6300978111"
-                    loadAd(com.google.android.gms.ads.AdRequest.Builder().build())
-                }
-            }
+            factory = { adView }
         )
     }
 }

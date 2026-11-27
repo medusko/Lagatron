@@ -1,7 +1,6 @@
 package com.medusko.lagatron.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -156,119 +156,112 @@ fun PingGraphCard(
                     val fillPath = remember { Path() }
                     val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f) }
 
-                    Canvas(
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(130.dp)
                             .padding(horizontal = 8.dp, vertical = 12.dp)
-                    ) {
-                        val width = size.width
-                        val height = size.height
-
-                        // Horizontal baseline grid
-                        drawLine(gridColor, Offset(0f, 0f), Offset(width, 0f), strokeWidth = 1f)
-                        drawLine(gridColor, Offset(0f, height / 2f), Offset(width, height / 2f), strokeWidth = 1f)
-                        drawLine(gridColor, Offset(0f, height), Offset(width, height), strokeWidth = 1f)
-
-                        // Peak reference scaling bounded to visible recent activity
-                        val validHistory = history.filter { !it.isInterruption && it.latencyMs >= 0f }
-                        val maxInHistory = validHistory.maxOfOrNull { it.latencyMs } ?: stats.maxMs
-                        val safeMax = maxInHistory.coerceIn(10f, 1000f)
-                        val peakY = maxOf(safeMax, 50f) * 1.15f
-                        val stepX = if (history.size > 1) width / (history.size - 1) else width
-
-                        linePath.reset()
-                        fillPath.reset()
-
-                        var firstPoint = true
-
-                        history.forEachIndexed { index, point ->
-                            val x = index * stepX
-
-                            if (point.isInterruption) {
-                                // Close current segment if any
-                                if (!firstPoint) {
-                                    fillPath.lineTo(x - stepX, height)
-                                    fillPath.close()
-                                }
-
-                                // Draw vertical interruption line
-                                drawLine(
-                                    color = interruptColor,
-                                    start = Offset(x, 0f),
-                                    end = Offset(x, height),
-                                    strokeWidth = 2.dp.toPx(),
-                                    pathEffect = dashEffect
+                            .drawWithCache {
+                                val width = size.width
+                                val height = size.height
+                                val areaBrush = Brush.verticalGradient(
+                                    colors = listOf(activeColor.copy(alpha = 0.35f), Color.Transparent),
+                                    startY = 0f,
+                                    endY = height
                                 )
+                                val strokeStyle = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
+                                val interruptStrokePx = 2.dp.toPx()
+                                val pipRadiusPx = 3.dp.toPx()
+                                val outerPulsePx = 6.dp.toPx()
 
-                                // Draw small indicator pip at top
-                                drawCircle(
-                                    color = interruptColor,
-                                    radius = 3.dp.toPx(),
-                                    center = Offset(x, 4f)
-                                )
+                                onDrawBehind {
+                                    // Horizontal baseline grid
+                                    drawLine(gridColor, Offset(0f, 0f), Offset(width, 0f), strokeWidth = 1f)
+                                    drawLine(gridColor, Offset(0f, height / 2f), Offset(width, height / 2f), strokeWidth = 1f)
+                                    drawLine(gridColor, Offset(0f, height), Offset(width, height), strokeWidth = 1f)
 
-                                firstPoint = true
-                            } else {
-                                val pingVal = point.latencyMs
-                                val safeVal = if (pingVal < 0) peakY else pingVal
-                                val y = height - (safeVal / peakY * height).coerceIn(4f, height - 4f)
+                                    // Use precomputed stats.maxMs to avoid filtering list allocations on every frame
+                                    val safeMax = stats.maxMs.coerceIn(10f, 1000f)
+                                    val peakY = maxOf(safeMax, 50f) * 1.15f
+                                    val stepX = if (history.size > 1) width / (history.size - 1) else width
 
-                                if (firstPoint) {
-                                    linePath.moveTo(x, y)
-                                    fillPath.moveTo(x, height)
-                                    fillPath.lineTo(x, y)
-                                    firstPoint = false
-                                } else {
-                                    linePath.lineTo(x, y)
-                                    fillPath.lineTo(x, y)
+                                    linePath.reset()
+                                    fillPath.reset()
+
+                                    var firstPoint = true
+
+                                    for (index in history.indices) {
+                                        val point = history[index]
+                                        val x = index * stepX
+
+                                        if (point.isInterruption) {
+                                            if (!firstPoint) {
+                                                fillPath.lineTo(x - stepX, height)
+                                                fillPath.close()
+                                            }
+
+                                            drawLine(
+                                                color = interruptColor,
+                                                start = Offset(x, 0f),
+                                                end = Offset(x, height),
+                                                strokeWidth = interruptStrokePx,
+                                                pathEffect = dashEffect
+                                            )
+
+                                            drawCircle(
+                                                color = interruptColor,
+                                                radius = pipRadiusPx,
+                                                center = Offset(x, 4f)
+                                            )
+
+                                            firstPoint = true
+                                        } else {
+                                            val pingVal = point.latencyMs
+                                            val safeVal = if (pingVal < 0) peakY else pingVal
+                                            val y = height - (safeVal / peakY * height).coerceIn(4f, height - 4f)
+
+                                            if (firstPoint) {
+                                                linePath.moveTo(x, y)
+                                                fillPath.moveTo(x, height)
+                                                fillPath.lineTo(x, y)
+                                                firstPoint = false
+                                            } else {
+                                                linePath.lineTo(x, y)
+                                                fillPath.lineTo(x, y)
+                                            }
+                                        }
+                                    }
+
+                                    if (!firstPoint) {
+                                        val lastX = (history.size - 1) * stepX
+                                        fillPath.lineTo(lastX, height)
+                                        fillPath.close()
+                                    }
+
+                                    drawPath(path = fillPath, brush = areaBrush)
+                                    drawPath(path = linePath, color = activeColor, style = strokeStyle)
+
+                                    val lastPoint = history.lastOrNull()
+                                    if (lastPoint != null && !lastPoint.isInterruption) {
+                                        val lastVal = lastPoint.latencyMs
+                                        val lastSafeVal = if (lastVal < 0) peakY else lastVal
+                                        val lastX = (history.size - 1) * stepX
+                                        val lastY = height - (lastSafeVal / peakY * height).coerceIn(4f, height - 4f)
+
+                                        drawCircle(
+                                            color = activeColor.copy(alpha = 0.3f),
+                                            radius = outerPulsePx,
+                                            center = Offset(lastX, lastY)
+                                        )
+                                        drawCircle(
+                                            color = activeColor,
+                                            radius = pipRadiusPx,
+                                            center = Offset(lastX, lastY)
+                                        )
+                                    }
                                 }
                             }
-                        }
-
-                        if (!firstPoint) {
-                            val lastX = (history.size - 1) * stepX
-                            fillPath.lineTo(lastX, height)
-                            fillPath.close()
-                        }
-
-                        // Draw area gradient (follows R / Y / G status)
-                        drawPath(
-                            path = fillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(activeColor.copy(alpha = 0.35f), Color.Transparent),
-                                startY = 0f,
-                                endY = height
-                            )
-                        )
-
-                        // Draw line
-                        drawPath(
-                            path = linePath,
-                            color = activeColor,
-                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-
-                        // Draw end pulse dot on latest point if not interruption
-                        val lastPoint = history.lastOrNull()
-                        if (lastPoint != null && !lastPoint.isInterruption) {
-                            val lastVal = lastPoint.latencyMs
-                            val lastSafeVal = if (lastVal < 0) peakY else lastVal
-                            val lastX = (history.size - 1) * stepX
-                            val lastY = height - (lastSafeVal / peakY * height).coerceIn(4f, height - 4f)
-
-                            drawCircle(
-                                color = activeColor.copy(alpha = 0.3f),
-                                radius = 6.dp.toPx(),
-                                center = Offset(lastX, lastY)
-                            )
-                            drawCircle(
-                                color = activeColor,
-                                radius = 3.dp.toPx(),
-                                center = Offset(lastX, lastY)
-                            )
-                        }
-                    }
+                    )
                 }
             }
         }

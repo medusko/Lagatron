@@ -1,5 +1,6 @@
 package com.medusko.lagatron.service
 
+import com.medusko.lagatron.data.AppPreferences
 import com.medusko.lagatron.model.PingResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.DisposableHandle
@@ -21,27 +22,35 @@ import java.util.concurrent.ConcurrentHashMap
 
 object PingEngine {
 
+    private const val TCP_FALLBACK_COOLDOWN_MS = 60_000L
+    private const val TCP_CONNECT_TIMEOUT_MS = 800
+
     // Port affinity cache to remember which port answered for a given host
     private val preferredPorts = ConcurrentHashMap<String, Int>()
 
     // DNS resolution cache to avoid resolving hostname on every single ping
     private val dnsCache = ConcurrentHashMap<String, Pair<InetAddress, Long>>()
 
-    private fun sanitizeHost(host: String): String {
-        val trimmed = host.trim()
-        return if (trimmed.isEmpty() || trimmed.startsWith("-")) "8.8.8.8" else trimmed
-    }
+    private fun sanitizeHost(host: String): String = AppPreferences.sanitizeHost(host)
 
     fun stream(host: String, intervalMs: Long): Flow<PingResult> = flow {
         val safeHost = sanitizeHost(host)
         val intervalSec = maxOf(0.25f, intervalMs / 1000f)
+        val formattedInterval = String.format(Locale.US, "%.2f", intervalSec)
 
         while (currentCoroutineContext().isActive) {
             var process: Process? = null
             var completionHandle: DisposableHandle? = null
             var receivedAnyValid = false
             try {
-                val builder = ProcessBuilder("/system/bin/ping", "-O", "-i", String.format(Locale.US, "%.2f", intervalSec), safeHost)
+                val builder = ProcessBuilder(
+                    "/system/bin/ping",
+                    "-O",
+                    "-i",
+                    formattedInterval,
+                    "--",
+                    safeHost
+                )
                 builder.redirectErrorStream(true)
                 val startedProcess = builder.start()
                 process = startedProcess
@@ -72,9 +81,21 @@ object PingEngine {
             }
 
             if (currentCoroutineContext().isActive) {
-                // Fall back to periodic TCP ping if process exited or closed stream
-                emit(executeTcpPing(safeHost))
-                delay(intervalMs)
+                if (!receivedAnyValid) {
+                    // ICMP appears blocked or unavailable on this network; remain in pure TCP
+                    // fallback for 60s instead of respawning /system/bin/ping on every tick.
+                    val fallbackUntilMs = System.currentTimeMillis() + TCP_FALLBACK_COOLDOWN_MS
+                    while (currentCoroutineContext().isActive && System.currentTimeMillis() < fallbackUntilMs) {
+                        val startMs = System.currentTimeMillis()
+                        emit(executeTcpPing(safeHost))
+                        val elapsedMs = System.currentTimeMillis() - startMs
+                        val remainingDelayMs = (intervalMs - elapsedMs).coerceAtLeast(100L)
+                        delay(remainingDelayMs)
+                    }
+                } else {
+                    emit(executeTcpPing(safeHost))
+                    delay(intervalMs)
+                }
             }
         }
     }.flowOn(Dispatchers.IO)
@@ -96,6 +117,7 @@ object PingEngine {
                 "/system/bin/ping",
                 "-c", "1",
                 "-W", "1",
+                "--",
                 safeHost
             ).redirectErrorStream(true).start()
             process = startedProcess
@@ -128,7 +150,7 @@ object PingEngine {
         }
     }
 
-    public fun parsePingLine(line: String, host: String): PingResult? {
+    fun parsePingLine(line: String, host: String): PingResult? {
         if (line.contains("(DUP!)") || line.contains("Warning: time of day")) {
             return null
         }
@@ -173,11 +195,14 @@ object PingEngine {
         }
     }
 
-    public fun executeTcpPing(host: String): PingResult {
+    fun executeTcpPing(host: String): PingResult {
         val addr = getOrResolveAddress(host) ?: return PingResult(latencyMs = null, isSuccess = false, host = host)
         val preferred = preferredPorts[host]
+        // When a preferred port is already established, try at most 1 fallback port on loss
+        // to avoid a 3-port sequential timeout cascade.
         val ports = if (preferred != null) {
-            listOf(preferred) + listOf(53, 443, 80).filter { it != preferred }
+            val fallback = if (preferred == 443) 53 else 443
+            listOf(preferred, fallback)
         } else {
             listOf(53, 443, 80)
         }
@@ -188,7 +213,7 @@ object PingEngine {
                 socket = Socket()
                 val socketAddress = InetSocketAddress(addr, port)
                 val start = System.nanoTime()
-                socket.connect(socketAddress, 1000)
+                socket.connect(socketAddress, TCP_CONNECT_TIMEOUT_MS)
                 val durationMs = ((System.nanoTime() - start) / 1_000_000f).coerceIn(0f, 10000f)
                 socket.close()
                 preferredPorts[host] = port
@@ -200,6 +225,9 @@ object PingEngine {
             }
         }
 
+        if (preferred != null) {
+            preferredPorts.remove(host, preferred)
+        }
         return PingResult(latencyMs = null, isSuccess = false, host = host)
     }
 }

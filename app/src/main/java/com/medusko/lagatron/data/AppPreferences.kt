@@ -31,11 +31,55 @@ class AppPreferences(context: Context) {
         private const val KEY_FONT_SIZE_SP = "font_size_sp"
         private const val KEY_TEXT_SHADOW = "text_shadow"
         private const val KEY_START_ON_BOOT = "start_on_boot"
+        private const val KEY_LOCK_OVERLAY_POSITION = "lock_overlay_position"
+        private const val KEY_BLOCK_APPS_ENABLED = "block_apps_enabled"
+        private const val KEY_BLOCKED_PACKAGES = "blocked_packages"
         private const val KEY_SHOW_MS_UNIT = "show_ms_unit"
         private const val KEY_GREEN_THRESHOLD_MS = "green_threshold_ms"
         private const val KEY_ORANGE_THRESHOLD_MS = "orange_threshold_ms"
         private val SAFE_HOST_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$")
         private val SAFE_IPV6_REGEX = Regex("^[0-9a-fA-F:]{2,45}$")
+
+        fun sanitizeHost(input: String): String {
+            var cleaned = input.trim()
+            if (cleaned.startsWith("http://", ignoreCase = true)) {
+                cleaned = cleaned.substring(7)
+            } else if (cleaned.startsWith("https://", ignoreCase = true)) {
+                cleaned = cleaned.substring(8)
+            }
+            val slashIndex = cleaned.indexOf('/')
+            if (slashIndex != -1) {
+                cleaned = cleaned.substring(0, slashIndex)
+            }
+            cleaned = cleaned.trim()
+
+            // Handle bracketed IPv6 e.g. [2606:4700:4700::1111]:443
+            if (cleaned.startsWith("[")) {
+                val closeBracket = cleaned.indexOf(']')
+                if (closeBracket > 1) {
+                    cleaned = cleaned.substring(1, closeBracket)
+                }
+            } else {
+                // Only strip :port if there is a single colon (IPv4 or hostname with port)
+                val firstColon = cleaned.indexOf(':')
+                val lastColon = cleaned.lastIndexOf(':')
+                if (firstColon != -1 && firstColon == lastColon) {
+                    cleaned = cleaned.substring(0, firstColon)
+                }
+            }
+
+            cleaned = cleaned.trim()
+            if (cleaned.isEmpty() || cleaned.startsWith("-") || cleaned.length > 253) {
+                return "8.8.8.8"
+            }
+
+            val isValid = if (cleaned.contains(':')) {
+                SAFE_IPV6_REGEX.matches(cleaned)
+            } else {
+                SAFE_HOST_REGEX.matches(cleaned) && !cleaned.contains("..")
+            }
+            return if (isValid) cleaned else "8.8.8.8"
+        }
     }
 
     var showMsUnit: Boolean
@@ -53,6 +97,18 @@ class AppPreferences(context: Context) {
     var startOnBoot: Boolean
         get() = prefs.getBoolean(KEY_START_ON_BOOT, false)
         set(value) = prefs.edit().putBoolean(KEY_START_ON_BOOT, value).apply()
+
+    var lockOverlayPosition: Boolean
+        get() = prefs.getBoolean(KEY_LOCK_OVERLAY_POSITION, false)
+        set(value) = prefs.edit().putBoolean(KEY_LOCK_OVERLAY_POSITION, value).apply()
+
+    var blockAppsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BLOCK_APPS_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_BLOCK_APPS_ENABLED, value).apply()
+
+    var blockedPackages: Set<String>
+        get() = prefs.getStringSet(KEY_BLOCKED_PACKAGES, emptySet())?.toSet() ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_BLOCKED_PACKAGES, HashSet(value)).apply()
 
     var hasTextShadow: Boolean
         get() = prefs.getBoolean(KEY_TEXT_SHADOW, false)
@@ -211,44 +267,5 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_SERVICE_ACTIVE, false)
         set(value) = prefs.edit().putBoolean(KEY_SERVICE_ACTIVE, value).apply()
 
-    private fun cleanHostInput(input: String): String {
-        var cleaned = input.trim()
-        if (cleaned.startsWith("http://", ignoreCase = true)) {
-            cleaned = cleaned.substring(7)
-        } else if (cleaned.startsWith("https://", ignoreCase = true)) {
-            cleaned = cleaned.substring(8)
-        }
-        val slashIndex = cleaned.indexOf('/')
-        if (slashIndex != -1) {
-            cleaned = cleaned.substring(0, slashIndex)
-        }
-        cleaned = cleaned.trim()
-
-        // Handle bracketed IPv6 e.g. [2606:4700:4700::1111]:443
-        if (cleaned.startsWith("[")) {
-            val closeBracket = cleaned.indexOf(']')
-            if (closeBracket > 1) {
-                cleaned = cleaned.substring(1, closeBracket)
-            }
-        } else {
-            // Only strip :port if there is a single colon (IPv4 or hostname with port)
-            val firstColon = cleaned.indexOf(':')
-            val lastColon = cleaned.lastIndexOf(':')
-            if (firstColon != -1 && firstColon == lastColon) {
-                cleaned = cleaned.substring(0, firstColon)
-            }
-        }
-
-        cleaned = cleaned.trim()
-        if (cleaned.isEmpty() || cleaned.startsWith("-") || cleaned.length > 253) {
-            return "8.8.8.8"
-        }
-
-        val isValid = if (cleaned.contains(':')) {
-            SAFE_IPV6_REGEX.matches(cleaned)
-        } else {
-            SAFE_HOST_REGEX.matches(cleaned) && !cleaned.contains("..")
-        }
-        return if (isValid) cleaned else "8.8.8.8"
-    }
+    private fun cleanHostInput(input: String): String = sanitizeHost(input)
 }

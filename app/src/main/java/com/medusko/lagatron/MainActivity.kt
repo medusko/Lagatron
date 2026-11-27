@@ -18,6 +18,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -29,6 +32,7 @@ import com.medusko.lagatron.model.AppFont
 import com.medusko.lagatron.model.DisplayMode
 import com.medusko.lagatron.model.PresetServer
 import com.medusko.lagatron.model.ThemeMode
+import com.medusko.lagatron.service.ForegroundAppDetector
 import com.medusko.lagatron.service.PingForegroundService
 import com.medusko.lagatron.ui.MainScreen
 import com.medusko.lagatron.ui.theme.LagatronTheme
@@ -42,22 +46,45 @@ class MainActivity : ComponentActivity() {
     private var customHostDebounceJob: Job? = null
     private var configDebounceJob: Job? = null
     private var positionDebounceJob: Job? = null
+    private var configPrefsDirty = false
+    private var positionPrefsDirty = false
+
+    private fun flushPendingConfigPrefs() {
+        if (!configPrefsDirty) return
+        configPrefsDirty = false
+        prefs.fontSizeSp = fontSizeSp
+        prefs.greenThresholdMs = greenThresholdMs
+        prefs.orangeThresholdMs = orangeThresholdMs
+    }
+
+    private fun flushPendingPositionPrefs() {
+        if (!positionPrefsDirty) return
+        positionPrefsDirty = false
+        prefs.setCoordinates(false, portraitX, portraitY)
+        prefs.setCoordinates(true, landscapeX, landscapeY)
+        prefs.setLastSavedCoordinates(false, lastSavedPortraitX, lastSavedPortraitY)
+        prefs.setLastSavedCoordinates(true, lastSavedLandscapeX, lastSavedLandscapeY)
+    }
 
     private fun debounceUpdateConfig() {
+        configPrefsDirty = true
         configDebounceJob?.cancel()
         configDebounceJob = lifecycleScope.launch {
             delay(150L)
+            flushPendingConfigPrefs()
             if (isRunning) {
                 PingForegroundService.updateConfig(this@MainActivity)
             }
         }
     }
 
-    private fun debounceUpdatePosition(x: Int, y: Int) {
+    private fun debounceUpdatePosition(x: Int, y: Int, updateServiceOverlay: Boolean) {
+        positionPrefsDirty = true
         positionDebounceJob?.cancel()
         positionDebounceJob = lifecycleScope.launch {
-            delay(50L)
-            if (isRunning) {
+            delay(65L)
+            flushPendingPositionPrefs()
+            if (updateServiceOverlay && isRunning) {
                 PingForegroundService.updatePosition(this@MainActivity, x, y)
             }
         }
@@ -74,19 +101,23 @@ class MainActivity : ComponentActivity() {
     private var isItalic by mutableStateOf(false)
     private var hasShadow by mutableStateOf(false)
     private var showMsUnit by mutableStateOf(true)
-    private var fontSizeSp by mutableStateOf(11.5f)
-    private var greenThresholdMs by mutableStateOf(10)
-    private var orangeThresholdMs by mutableStateOf(100)
+    private var fontSizeSp by mutableFloatStateOf(11.5f)
+    private var greenThresholdMs by mutableIntStateOf(10)
+    private var orangeThresholdMs by mutableIntStateOf(100)
     private var startOnBoot by mutableStateOf(false)
-    private var intervalMs by mutableStateOf(1000L)
-    private var portraitX by mutableStateOf(700)
-    private var portraitY by mutableStateOf(30)
-    private var landscapeX by mutableStateOf(2150)
-    private var landscapeY by mutableStateOf(30)
-    private var lastSavedPortraitX by mutableStateOf(700)
-    private var lastSavedPortraitY by mutableStateOf(30)
-    private var lastSavedLandscapeX by mutableStateOf(2150)
-    private var lastSavedLandscapeY by mutableStateOf(30)
+    private var lockOverlayPosition by mutableStateOf(false)
+    private var blockAppsEnabled by mutableStateOf(false)
+    private var blockedPackages by mutableStateOf<Set<String>>(emptySet())
+    private var hasUsageAccessPermission by mutableStateOf(false)
+    private var intervalMs by mutableLongStateOf(1000L)
+    private var portraitX by mutableIntStateOf(700)
+    private var portraitY by mutableIntStateOf(30)
+    private var landscapeX by mutableIntStateOf(2150)
+    private var landscapeY by mutableIntStateOf(30)
+    private var lastSavedPortraitX by mutableIntStateOf(700)
+    private var lastSavedPortraitY by mutableIntStateOf(30)
+    private var lastSavedLandscapeX by mutableIntStateOf(2150)
+    private var lastSavedLandscapeY by mutableIntStateOf(30)
     private var isDeviceLandscape by mutableStateOf(false)
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -106,6 +137,15 @@ class MainActivity : ComponentActivity() {
             startOverlayService()
         } else {
             Toast.makeText(this, "Overlay permission is required to display over other apps", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val usageAccessPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        hasUsageAccessPermission = ForegroundAppDetector.hasUsageStatsPermission(this)
+        if (isRunning) {
+            PingForegroundService.updateConfig(this)
         }
     }
 
@@ -163,6 +203,10 @@ class MainActivity : ComponentActivity() {
                     greenThresholdMs = greenThresholdMs,
                     orangeThresholdMs = orangeThresholdMs,
                     startOnBoot = startOnBoot,
+                    lockOverlayPosition = lockOverlayPosition,
+                    blockAppsEnabled = blockAppsEnabled,
+                    blockedPackages = blockedPackages,
+                    hasUsageAccessPermission = hasUsageAccessPermission,
                     portraitX = portraitX,
                     portraitY = portraitY,
                     landscapeX = landscapeX,
@@ -251,19 +295,41 @@ class MainActivity : ComponentActivity() {
                     },
                     onFontSizeChanged = { size ->
                         fontSizeSp = size
-                        prefs.fontSizeSp = size
                         debounceUpdateConfig()
                     },
                     onThresholdsChanged = { greenMs, orangeMs ->
                         greenThresholdMs = greenMs
                         orangeThresholdMs = orangeMs
-                        prefs.greenThresholdMs = greenMs
-                        prefs.orangeThresholdMs = orangeMs
                         debounceUpdateConfig()
                     },
                     onStartOnBootToggled = { boot ->
                         startOnBoot = boot
                         prefs.startOnBoot = boot
+                    },
+                    onLockOverlayPositionToggled = { locked ->
+                        lockOverlayPosition = locked
+                        prefs.lockOverlayPosition = locked
+                        if (isRunning) {
+                            PingForegroundService.updateConfig(this)
+                        }
+                    },
+                    onBlockAppsEnabledToggled = { enabled ->
+                        blockAppsEnabled = enabled
+                        prefs.blockAppsEnabled = enabled
+                        hasUsageAccessPermission = ForegroundAppDetector.hasUsageStatsPermission(this)
+                        if (isRunning) {
+                            PingForegroundService.updateConfig(this)
+                        }
+                    },
+                    onBlockedPackagesChanged = { updated ->
+                        blockedPackages = updated
+                        prefs.blockedPackages = updated
+                        if (isRunning) {
+                            PingForegroundService.updateConfig(this)
+                        }
+                    },
+                    onRequestUsageAccess = {
+                        openUsageAccessSettings()
                     },
                     onPositionChanged = { isLandscape, newX, newY, isUserManual ->
                         if (isLandscape) {
@@ -272,7 +338,6 @@ class MainActivity : ComponentActivity() {
                             if (isUserManual) {
                                 lastSavedLandscapeX = newX
                                 lastSavedLandscapeY = newY
-                                prefs.setLastSavedCoordinates(true, newX, newY)
                             }
                         } else {
                             portraitX = newX
@@ -280,15 +345,11 @@ class MainActivity : ComponentActivity() {
                             if (isUserManual) {
                                 lastSavedPortraitX = newX
                                 lastSavedPortraitY = newY
-                                prefs.setLastSavedCoordinates(false, newX, newY)
                             }
                         }
-                        prefs.setCoordinates(isLandscape, newX, newY)
 
                         val currentIsLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                        if (currentIsLandscape == isLandscape) {
-                            debounceUpdatePosition(newX, newY)
-                        }
+                        debounceUpdatePosition(newX, newY, updateServiceOverlay = (currentIsLandscape == isLandscape))
                     },
                     onSwitchOrientation = { toLandscape ->
                         requestedOrientation = if (toLandscape) {
@@ -328,10 +389,20 @@ class MainActivity : ComponentActivity() {
         updateOrientationState()
     }
 
+    override fun onPause() {
+        flushPendingConfigPrefs()
+        flushPendingPositionPrefs()
+        super.onPause()
+    }
+
     override fun onResume() {
         super.onResume()
+        val prevUsageAccess = hasUsageAccessPermission
         loadPreferences()
         updateOrientationState()
+        if (hasUsageAccessPermission != prevUsageAccess && isRunning) {
+            PingForegroundService.updateConfig(this)
+        }
     }
 
     private fun updateOrientationState() {
@@ -351,10 +422,16 @@ class MainActivity : ComponentActivity() {
         greenThresholdMs = prefs.greenThresholdMs
         orangeThresholdMs = prefs.orangeThresholdMs
         startOnBoot = prefs.startOnBoot
+        lockOverlayPosition = prefs.lockOverlayPosition
+        blockAppsEnabled = prefs.blockAppsEnabled
+        blockedPackages = prefs.blockedPackages
+        hasUsageAccessPermission = ForegroundAppDetector.hasUsageStatsPermission(this)
         intervalMs = prefs.intervalMs
-        val running = prefs.isServiceRunning
-        isRunning = running
-        PingHistoryRepository.setServiceRunning(running)
+        val actuallyRunning = PingHistoryRepository.isRunning.value
+        if (prefs.isServiceRunning != actuallyRunning) {
+            prefs.isServiceRunning = actuallyRunning
+        }
+        isRunning = actuallyRunning
         portraitX = prefs.overlayX
         portraitY = prefs.overlayY
         landscapeX = prefs.landscapeX
@@ -398,6 +475,22 @@ class MainActivity : ComponentActivity() {
         }
 
         startOverlayService()
+    }
+
+    private fun openUsageAccessSettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                Uri.parse("package:$packageName")
+            )
+            usageAccessPermissionLauncher.launch(intent)
+        } catch (_: Exception) {
+            try {
+                usageAccessPermissionLauncher.launch(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Unable to open Usage Access settings", Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     private fun startOverlayService() {
