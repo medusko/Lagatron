@@ -35,8 +35,8 @@ android {
         applicationId = "com.medusko.lagatron"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.0.1-RC2-Beta"
+        versionCode = 10
+        versionName = "1.1-RC3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -97,9 +97,10 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
-    implementation("androidx.fragment:fragment-ktx:1.8.6")
-    implementation("com.google.android.gms:play-services-ads:23.6.0")
+    implementation(libs.androidx.fragment.ktx)
+    implementation(libs.play.services.ads)
 
+    testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)
 }
 

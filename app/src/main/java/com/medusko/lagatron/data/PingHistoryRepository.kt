@@ -24,6 +24,7 @@ data class PingStats(
 object PingHistoryRepository {
     private const val MAX_HISTORY_SIZE = 50
     private val lock = Any()
+    private val ringBuffer = ArrayDeque<PingPoint>(MAX_HISTORY_SIZE)
 
     private val _isRunning = MutableStateFlow(false)
     val isRunning: StateFlow<Boolean> = _isRunning.asStateFlow()
@@ -45,33 +46,33 @@ object PingHistoryRepository {
         synchronized(lock) {
             _latestPing.value = result
 
-            val currentList = _history.value.toMutableList()
             val rawLatency = result.latencyMs
             val latency = when {
                 rawLatency == null || rawLatency < 0f -> -1f
                 rawLatency > 5000f -> 5000f
                 else -> rawLatency
             }
-            currentList.add(PingPoint(latencyMs = latency, isInterruption = false))
-
-            if (currentList.size > MAX_HISTORY_SIZE) {
-                currentList.removeAt(0)
+            if (ringBuffer.size >= MAX_HISTORY_SIZE) {
+                ringBuffer.removeFirst()
             }
-            _history.value = currentList
-            recomputeStats(currentList)
+            ringBuffer.addLast(PingPoint(latencyMs = latency, isInterruption = false))
+
+            val snapshot = ringBuffer.toList()
+            _history.value = snapshot
+            recomputeStats(snapshot)
         }
     }
 
     fun recordInterruption(reason: String) {
         synchronized(lock) {
-            val currentList = _history.value.toMutableList()
-            if (currentList.isNotEmpty() && !currentList.last().isInterruption) {
-                currentList.add(PingPoint(latencyMs = -2f, isInterruption = true, label = reason))
-                if (currentList.size > MAX_HISTORY_SIZE) {
-                    currentList.removeAt(0)
+            if (ringBuffer.isNotEmpty() && !ringBuffer.last().isInterruption) {
+                if (ringBuffer.size >= MAX_HISTORY_SIZE) {
+                    ringBuffer.removeFirst()
                 }
-                _history.value = currentList
-                recomputeStats(currentList)
+                ringBuffer.addLast(PingPoint(latencyMs = -2f, isInterruption = true, label = reason))
+                val snapshot = ringBuffer.toList()
+                _history.value = snapshot
+                recomputeStats(snapshot)
             }
         }
     }
@@ -106,9 +107,32 @@ object PingHistoryRepository {
 
     fun clear() {
         synchronized(lock) {
+            ringBuffer.clear()
             _history.value = emptyList()
             _latestPing.value = null
             _stats.value = PingStats()
+        }
+    }
+
+    /**
+     * Replaces the UI-process mirror state from an IPC snapshot sent by the :overlay process.
+     */
+    fun replaceSnapshot(
+        running: Boolean,
+        latest: PingResult?,
+        points: List<PingPoint>
+    ) {
+        synchronized(lock) {
+            _isRunning.value = running
+            _latestPing.value = latest
+            ringBuffer.clear()
+            val startIdx = (points.size - MAX_HISTORY_SIZE).coerceAtLeast(0)
+            for (i in startIdx until points.size) {
+                ringBuffer.addLast(points[i])
+            }
+            val snapshot = ringBuffer.toList()
+            _history.value = snapshot
+            recomputeStats(snapshot)
         }
     }
 }

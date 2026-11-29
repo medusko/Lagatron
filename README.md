@@ -45,9 +45,9 @@ Grab the latest pre-built binaries from the **[GitHub Releases page](https://git
 
 | Platform | Download | Requirements | Size |
 | :--- | :--- | :--- | :--- |
-| 📱 **Android** | [`Lagatron-v1.1-RC1.1.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC1.1/Lagatron-v1.1-RC1.1.apk) | Android 8.0+ (API 26 – Android 15+) | **1.4 MB** |
-| 🍎 **macOS (DMG)** | [`Lagatron-macOS-v1.1-RC1.1.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC1.1/Lagatron-macOS-v1.1-RC1.1.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **1.7 MB** |
-| 🍎 **macOS (ZIP)** | [`Lagatron-macOS-v1.1-RC1.1.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC1.1/Lagatron-macOS-v1.1-RC1.1.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **1.3 MB** |
+| 📱 **Android** | [`Lagatron-v1.1-RC3.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC3/Lagatron-v1.1-RC3.apk) | Android 8.0+ (API 26 – Android 16+) | **3.2 MB** |
+| 🍎 **macOS (DMG)** | [`Lagatron-macOS-v1.1-RC3.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC3/Lagatron-macOS-v1.1-RC3.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.0 MB** |
+| 🍎 **macOS (ZIP)** | [`Lagatron-macOS-v1.1-RC3.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC3/Lagatron-macOS-v1.1-RC3.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **1.9 MB** |
 
 ---
 
@@ -55,7 +55,9 @@ Grab the latest pre-built binaries from the **[GitHub Releases page](https://git
 
 - **⚡ Ultra-Low Battery & CPU Overhead**:
   - **Streaming Subprocess Engine**: Replaced per-second subprocess spawning with long-running streaming ping sessions, cutting background CPU usage by >95%.
-  - **Screen & Sleep Aware**: Automatically suspends probing during macOS system sleep and Android screen-off states to let cellular and Wi-Fi modems stay in low-power idle.
+  - **Screen & Sleep Aware**: Automatically suspends probing during macOS system sleep and Android screen-off / lock-screen / offline states, and stretches intervals in Android Battery Saver.
+  - **Lean `:overlay` Process**: Isolated 24.5 MB Android overlay service process with zero WebView/Compose background retention.
+  - **Per-App Overlay Blocklist & Touch Lock**: Auto-hide the overlay in selected apps (e.g., Netflix, YouTube) and enable **Lock Overlay Position** (`FLAG_NOT_TOUCHABLE`) so touches pass straight through during games.
   - **Differential UI Rendering**: View hierarchy and typography caching avoids layout invalidations on every tick.
   - **R8 Optimized**: 92% smaller APK size and faster startup.
 - **Preset & Custom Ping Targets**:

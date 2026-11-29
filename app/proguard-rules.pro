@@ -1,6 +1,7 @@
 # Add project specific ProGuard rules here.
--keep class com.medusko.lagatron.model.** { *; }
--keep class com.medusko.lagatron.service.** { *; }
--keep class com.medusko.lagatron.data.** { *; }
+-keepclassmembers enum com.medusko.lagatron.model.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
 
 -dontwarn androidx.compose.**

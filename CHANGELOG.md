@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.1-RC3] - 2026-11-28
+
+### 🌟 Release Candidate 3 Highlights
+- **Per-App Overlay Blocklist ("Block Overlay in Apps")**:
+  - New Settings toggle and searchable app-picker dialog (fetching all launchable apps via Play-compliant `<queries>`) to automatically hide Lagatron's floating HUD and pause background pings while watching video or using selected apps (e.g., Netflix, YouTube).
+  - Uses lightweight incremental `UsageStatsManager.queryEvents` delta checks strictly on-device while the screen is unlocked.
+- **Lock Overlay Position (Touch Pass-Through)**:
+  - New **Lock Overlay Position** toggle applying `FLAG_NOT_TOUCHABLE` live so touches pass directly through the floating HUD during full-screen gameplay and prevent Android 12+ untrusted-touch blocks over system dialogs.
+- **Lean `:overlay` Process Architecture (-82% RAM)**:
+  - Isolated `PingForegroundService` into `android:process=":overlay"` with `OverlayConfig` `Bundle` delivery, `AtomicFile` coordinate/runtime state, and live `Messenger` graph streaming while the UI is open — cutting the persistent overlay process footprint from **135.8 MB PSS** down to **24.5 MB PSS** (`1.5 MB` Java Heap, `0` WebViews).
+- **Resilient ICMP → TCP Auto-Switchover & Smart Power Gating**:
+  - Automatically switches from `/system/bin/ping -O` to a 60-second TCP handshake latency probe (`53`/`443`) after consecutive ICMP drops on ICMP-filtered carrier/corporate Wi-Fi (and immediately on QEMU/Android Virtual Devices).
+  - Added `ConnectivityManager.NetworkCallback` offline/Airplane-mode pause, `KeyguardManager` + `ACTION_USER_PRESENT` lock-screen gating, Android Battery Saver interval stretching (`≥ 5.0s`), status-change-only notification updates, and lazy off-thread AdMob lifecycle management.
+- **Security, Privacy & Test Suite**:
+  - Kept `custom_host` and `blocked_packages` strictly in device-local unbacked storage (`lagatron_local.xml`) while allowing visual preferences (`lagatron_prefs.xml`) to back up cleanly.
+  - Fixed Android 9–13 `InlinedApi` version guards, tightened R8/ProGuard rules, set `MainActivity` to `exported="false"`, and added a 13-test JUnit suite covering host sanitization, ICMP/TCP fallback logic, and ring-buffer math.
+
+#### Downloads:
+- 📱 **Android APK**: `Lagatron-v1.1-RC3.apk`
+- 🍎 **macOS DMG**: `Lagatron-macOS-v1.1-RC3.dmg`
+- 🍏 **macOS ZIP**: `Lagatron-macOS-v1.1-RC3.zip`
+
+---
+
 ## [v1.1-RC2] - 2026-11-10
 
 ### 🌟 Release Candidate 2 Highlights

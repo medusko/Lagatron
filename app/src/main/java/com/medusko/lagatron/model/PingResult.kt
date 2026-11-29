@@ -1,5 +1,7 @@
 package com.medusko.lagatron.model
 
+import java.util.Locale
+
 enum class LatencyStatus(val colorHex: Long) {
     GREEN(0xFF00E676),  // Fast / Low latency
     ORANGE(0xFFFF9100), // Medium / Warning latency
@@ -40,8 +42,8 @@ data class PingResult(
         val unitSuffix = if (showMs) " ms" else ""
         return when {
             latencyMs == null -> "ERR"
-            latencyMs < 10f -> "%.1f%s".format(latencyMs, unitSuffix)
-            else -> "%.0f%s".format(latencyMs, unitSuffix)
+            latencyMs < 10f -> String.format(Locale.US, "%.1f%s", latencyMs, unitSuffix)
+            else -> String.format(Locale.US, "%.0f%s", latencyMs, unitSuffix)
         }
     }
 }

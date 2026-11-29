@@ -116,7 +116,7 @@ jobs:
 
       - name: Generate Release Notes
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1-RC2' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1-RC3' }}"
           if [[ -f "CHANGELOG.md" ]] && grep -q "## \[$TAG\]" CHANGELOG.md; then
             awk "/## \[$TAG\]/{flag=1; next} /## \[/{flag=0} flag" CHANGELOG.md > release_notes.md
           else
@@ -131,8 +131,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: Lagatron ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1-RC2' }} (Android & macOS)
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1-RC2' }}
+          name: Lagatron ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1-RC3' }} (Android & macOS)
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1-RC3' }}
           prerelease: true
           files: |
             Lagatron-*.apk

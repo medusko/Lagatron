@@ -9,9 +9,9 @@ import com.medusko.lagatron.data.AppPreferences
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
-            val prefs = AppPreferences(context)
+            val prefs = AppPreferences(context).also { it.syncDraggedCoordinatesFromOverlay() }
             if (prefs.startOnBoot && Settings.canDrawOverlays(context)) {
-                PingForegroundService.start(context)
+                PingForegroundService.start(context, prefs)
             }
         }
     }
