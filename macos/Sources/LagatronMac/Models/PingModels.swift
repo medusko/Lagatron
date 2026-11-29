@@ -66,14 +66,151 @@ public struct PingResult: Equatable {
         )
     }
 
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
     public func formattedLatency(showMs: Bool = true) -> String {
         guard let ms = latencyMs else { return "ERR" }
         let suffix = showMs ? " ms" : ""
         if ms < 10.0 {
-            return String(format: "%.1f%@", ms, suffix)
+            return String(format: "%.1f%@", locale: Self.posixLocale, ms, suffix)
         } else {
-            return String(format: "%.0f%@", ms, suffix)
+            return String(format: "%.0f%@", locale: Self.posixLocale, ms, suffix)
         }
+    }
+}
+
+public enum ThemeMode: String, CaseIterable, Identifiable {
+    case system = "SYSTEM"
+    case dark = "DARK"
+    case light = "LIGHT"
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .system: return "System Default"
+        case .dark: return "Dark Mode"
+        case .light: return "Light Mode"
+        }
+    }
+
+    public var description: String {
+        switch self {
+        case .system: return "Automatically match macOS appearance"
+        case .dark: return "Deep slate dark palette"
+        case .light: return "Warm linen light palette"
+        }
+    }
+
+    public var iconName: String {
+        switch self {
+        case .system: return "circle.lefthalf.filled"
+        case .dark: return "moon.fill"
+        case .light: return "sun.max.fill"
+        }
+    }
+}
+
+public struct InstalledMacApp: Identifiable, Equatable {
+    public let bundleId: String
+    public let name: String
+    public let appPath: String
+
+    public var id: String { bundleId }
+
+    public init(bundleId: String, name: String, appPath: String) {
+        self.bundleId = bundleId
+        self.name = name
+        self.appPath = appPath
+    }
+}
+
+public enum MacAppScanner {
+    private static let excludedBundleIds: Set<String> = [
+        "com.medusko.lagatron.mac"
+    ]
+
+    public static func loadInstalledApps() -> [InstalledMacApp] {
+        let fm = FileManager.default
+        var searchDirs: [URL] = [
+            URL(fileURLWithPath: "/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications", isDirectory: true),
+            URL(fileURLWithPath: "/System/Applications/Utilities", isDirectory: true)
+        ]
+        if let userApps = fm.urls(for: .applicationDirectory, in: .userDomainMask).first {
+            searchDirs.append(userApps)
+        }
+
+        var seenBundleIds = Set<String>()
+        var apps: [InstalledMacApp] = []
+
+        for dir in searchDirs {
+            guard let contents = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+
+            for item in contents {
+                if item.pathExtension.lowercased() == "app" {
+                    appendAppIfValid(at: item, seen: &seenBundleIds, into: &apps)
+                } else if (try? item.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    // Check one nested level (e.g. /Applications/Utilities or vendor subfolders)
+                    if let subContents = try? fm.contentsOfDirectory(
+                        at: item,
+                        includingPropertiesForKeys: nil,
+                        options: [.skipsHiddenFiles]
+                    ) {
+                        for subItem in subContents where subItem.pathExtension.lowercased() == "app" {
+                            appendAppIfValid(at: subItem, seen: &seenBundleIds, into: &apps)
+                        }
+                    }
+                }
+            }
+        }
+
+        apps.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        return apps
+    }
+
+    private static func appendAppIfValid(
+        at url: URL,
+        seen: inout Set<String>,
+        into apps: inout [InstalledMacApp]
+    ) {
+        guard let bundle = Bundle(url: url),
+              let bundleId = bundle.bundleIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !bundleId.isEmpty,
+              !excludedBundleIds.contains(bundleId),
+              !seen.contains(bundleId) else {
+            return
+        }
+        seen.insert(bundleId)
+
+        let displayName = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
+            ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
+            ?? url.deletingPathExtension().lastPathComponent
+
+        apps.append(InstalledMacApp(
+            bundleId: bundleId,
+            name: displayName,
+            appPath: url.path
+        ))
+    }
+
+    public static func resolveAppName(bundleId: String) -> String {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleId) {
+            if let bundle = Bundle(url: url) {
+                if let display = bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String, !display.isEmpty {
+                    return display
+                }
+                if let name = bundle.object(forInfoDictionaryKey: "CFBundleName") as? String, !name.isEmpty {
+                    return name
+                }
+            }
+            return url.deletingPathExtension().lastPathComponent
+        }
+        return bundleId.components(separatedBy: ".").last ?? bundleId
     }
 }
 

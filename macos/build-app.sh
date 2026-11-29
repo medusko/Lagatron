@@ -56,7 +56,7 @@ if [ -f "$SRC_ICON" ] && command -v sips >/dev/null 2>&1 && command -v iconutil 
     rm -rf "$ICONSET_DIR"
 fi
 
-APP_VERSION="1.1-RC3"
+APP_VERSION="1.1.0"
 if [ -f "$SCRIPT_DIR/VERSION" ]; then
     APP_VERSION="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION")"
 fi
@@ -84,7 +84,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>5</string>
+    <string>6</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -94,5 +94,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 </dict>
 </plist>
 EOF
+
+if command -v codesign >/dev/null 2>&1; then
+    codesign --force --deep --sign - "$BUNDLE_DIR" >/dev/null 2>&1 || true
+fi
 
 echo "==> Built macOS app bundle at: $BUNDLE_DIR"

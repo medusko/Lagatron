@@ -84,10 +84,33 @@ public final class StatusBarController: NSObject {
         toggleItem.target = self
         menu.addItem(toggleItem)
 
+        let refreshItem = NSMenuItem(
+            title: "Refresh Ping Now",
+            action: prefs.isServiceRunning ? #selector(refreshPingFromMenu) : nil,
+            keyEquivalent: "r"
+        )
+        refreshItem.target = self
+        refreshItem.isEnabled = prefs.isServiceRunning
+        menu.addItem(refreshItem)
+
+        menu.addItem(.separator())
+
         let hudTitle = prefs.showFloatingOverlay ? "Hide On-Screen Floating HUD" : "Show On-Screen Floating HUD"
         let hudItem = NSMenuItem(title: hudTitle, action: #selector(toggleFloatingHUDFromMenu), keyEquivalent: "f")
         hudItem.target = self
         menu.addItem(hudItem)
+
+        let lockItem = NSMenuItem(
+            title: "Lock Floating HUD Position (Click-Through)",
+            action: prefs.showFloatingOverlay ? #selector(toggleLockHUDFromMenu) : nil,
+            keyEquivalent: "l"
+        )
+        lockItem.target = self
+        lockItem.state = prefs.lockOverlayPosition ? .on : .off
+        lockItem.isEnabled = prefs.showFloatingOverlay
+        menu.addItem(lockItem)
+
+        menu.addItem(.separator())
 
         let openItem = NSMenuItem(title: "Open Lagatron Settings...", action: #selector(openPopoverFromMenu), keyEquivalent: ",")
         openItem.target = self
@@ -108,9 +131,18 @@ public final class StatusBarController: NSObject {
         monitor.toggle()
     }
 
+    @objc private func refreshPingFromMenu() {
+        monitor.manualRefresh()
+    }
+
     @objc private func toggleFloatingHUDFromMenu() {
         prefs.showFloatingOverlay.toggle()
         FloatingOverlayController.shared.updateVisibilityAndContent(result: monitor.latestPing)
+    }
+
+    @objc private func toggleLockHUDFromMenu() {
+        prefs.lockOverlayPosition.toggle()
+        FloatingOverlayController.shared.updateMouseLock()
     }
 
     @objc private func openPopoverFromMenu() {

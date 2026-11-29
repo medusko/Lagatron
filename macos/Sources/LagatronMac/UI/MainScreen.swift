@@ -1,14 +1,81 @@
 import SwiftUI
 import AppKit
+import Combine
+
+@MainActor
+private final class MainScreenUIState: ObservableObject {
+    static let shared = MainScreenUIState()
+
+    @Published var xInputText: String = ""
+    @Published var yInputText: String = ""
+
+    @Published var showBlockedAppsPicker: Bool = false
+    @Published var installedApps: [InstalledMacApp] = []
+    @Published var isLoadingApps: Bool = false
+    @Published var appSearchQuery: String = ""
+    @Published var showBlockedOnly: Bool = false
+    @Published var activeNudgeIcon: String? = nil
+
+    private var nudgeTask: Task<Void, Never>? = nil
+
+    private init() {}
+
+    func beginNudge(icon: String, action: @escaping () -> Void) {
+        guard activeNudgeIcon != icon else { return }
+        activeNudgeIcon = icon
+        action()
+        nudgeTask?.cancel()
+        nudgeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            while let self = self, !Task.isCancelled, self.activeNudgeIcon == icon {
+                action()
+                try? await Task.sleep(nanoseconds: 80_000_000)
+            }
+        }
+    }
+
+    func endNudge(icon: String) {
+        if activeNudgeIcon == icon {
+            activeNudgeIcon = nil
+            nudgeTask?.cancel()
+            nudgeTask = nil
+        }
+    }
+}
 
 public struct MainScreen: View {
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+
     @ObservedObject private var prefs = AppPreferences.shared
     @ObservedObject private var monitor = PingMonitorService.shared
+    @ObservedObject private var uiState = MainScreenUIState.shared
 
     public init() {}
 
     private var theme: ThemePalette {
-        ThemePalette(isDark: prefs.isDarkMode)
+        ThemePalette(isDark: prefs.effectiveIsDarkMode)
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch prefs.themeMode {
+        case .system: return nil
+        case .dark: return .dark
+        case .light: return .light
+        }
+    }
+
+    private var appVersionString: String {
+        if let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !ver.isEmpty {
+            return ver.hasPrefix("v") ? ver : "v\(ver)"
+        }
+        return "v1.1.0"
+    }
+
+    private var appBuildString: String {
+        if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
+            return build
+        }
+        return "6"
     }
 
     public var body: some View {
@@ -20,6 +87,8 @@ public struct MainScreen: View {
 
                 if prefs.showAboutDialog {
                     aboutScrollView
+                } else if uiState.showBlockedAppsPicker {
+                    blockedAppsPickerView
                 } else {
                     mainSettingsScrollView
                     bottomActionBar
@@ -27,7 +96,19 @@ public struct MainScreen: View {
             }
         }
         .frame(minWidth: 420, idealWidth: 430, minHeight: 680, idealHeight: 740)
-        .preferredColorScheme(prefs.isDarkMode ? .dark : .light)
+        .preferredColorScheme(preferredScheme)
+        .onAppear {
+            uiState.xInputText = "\(prefs.overlayX)"
+            uiState.yInputText = "\(prefs.overlayY)"
+        }
+        .onChange(of: prefs.overlayX) { newVal in
+            let str = "\(newVal)"
+            if uiState.xInputText != str { uiState.xInputText = str }
+        }
+        .onChange(of: prefs.overlayY) { newVal in
+            let str = "\(newVal)"
+            if uiState.yInputText != str { uiState.yInputText = str }
+        }
     }
 
     private var mainSettingsScrollView: some View {
@@ -38,6 +119,8 @@ public struct MainScreen: View {
                 displayModeSelectorCard
                 overlayPreviewCard
                 floatingOverlayPositionCard
+                blockedAppsCard
+                themeModeSelectorCard
                 startOnBootCard
             }
             .padding(14)
@@ -60,19 +143,38 @@ public struct MainScreen: View {
                     .foregroundColor(theme.onSurface)
                 }
                 .buttonStyle(.plain)
+            } else if uiState.showBlockedAppsPicker {
+                Button {
+                    uiState.showBlockedAppsPicker = false
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("Block HUD in Apps")
+                            .font(.system(size: 16, weight: .black))
+                    }
+                    .foregroundColor(theme.onSurface)
+                }
+                .buttonStyle(.plain)
             } else {
                 Text("Lagatron")
                     .font(.system(size: 20, weight: .black))
                     .foregroundColor(theme.onSurface)
 
                 let isRunning = prefs.isServiceRunning
-                let badgeColor = isRunning ? LagatronColors.pingGreen : LagatronColors.pingRed
+                let isOffline = isRunning && !monitor.isNetworkAvailable
+                let badgeColor: Color = !isRunning
+                    ? LagatronColors.pingRed
+                    : (isOffline ? LagatronColors.pingOrange : LagatronColors.pingGreen)
+                let badgeLabel: String = !isRunning
+                    ? "STOPPED"
+                    : (isOffline ? "OFFLINE" : "ACTIVE")
 
                 HStack(spacing: 5) {
                     Circle()
                         .fill(badgeColor)
                         .frame(width: 7, height: 7)
-                    Text(isRunning ? "ACTIVE" : "STOPPED")
+                    Text(badgeLabel)
                         .font(.system(size: 10, weight: .bold))
                         .foregroundColor(badgeColor)
                 }
@@ -88,6 +190,7 @@ public struct MainScreen: View {
             Spacer()
 
             Button {
+                uiState.showBlockedAppsPicker = false
                 prefs.showAboutDialog.toggle()
             } label: {
                 Image(systemName: prefs.showAboutDialog ? "info.circle.fill" : "info.circle")
@@ -98,14 +201,14 @@ public struct MainScreen: View {
             .help(prefs.showAboutDialog ? "Back to Settings" : "About Lagatron & What's New")
 
             Button {
-                prefs.isDarkMode.toggle()
+                prefs.toggleQuickTheme()
             } label: {
-                Image(systemName: prefs.isDarkMode ? "sun.max.fill" : "moon.fill")
+                Image(systemName: prefs.effectiveIsDarkMode ? "sun.max.fill" : "moon.fill")
                     .font(.system(size: 16))
                     .foregroundColor(theme.primary)
             }
             .buttonStyle(.plain)
-            .help("Toggle Light/Dark Theme")
+            .help("Quick Toggle Light/Dark Theme (\(prefs.themeMode.title))")
 
             Button {
                 NSApp.terminate(nil)
@@ -203,9 +306,15 @@ public struct MainScreen: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        Text(String(format: "%.1f sec", Double(prefs.intervalMs) / 1000.0))
+                        Text(String(format: "%.1f sec", locale: Self.posixLocale, Double(prefs.intervalMs) / 1000.0))
                             .font(.system(size: 12.5, weight: .bold, design: .monospaced))
                             .foregroundColor(theme.primary)
+                    }
+
+                    if monitor.isLowPowerMode && prefs.intervalMs < 5000 {
+                        Text("macOS Low Power Mode active — minimum 5.0s interval enforced")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(LagatronColors.pingOrange)
                     }
 
                     Slider(
@@ -272,6 +381,25 @@ public struct MainScreen: View {
 
                     Spacer()
 
+                    if isRunning {
+                        Button {
+                            monitor.manualRefresh()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(theme.primary)
+                                .frame(width: 26, height: 26)
+                                .background(theme.surfaceVariant)
+                                .cornerRadius(7)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .stroke(theme.outline, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .help("Refresh Ping Now")
+                    }
+
                     if isRunning, let latest = latest, let currentStatus = currentStatus {
                         let statusColor = currentStatus.swiftUIColor
                         Text(latest.formattedLatency(showMs: prefs.showMsUnit))
@@ -291,11 +419,11 @@ public struct MainScreen: View {
                 // Stats summary row
                 HStack {
                     Spacer()
-                    StatItemView(label: "MIN", value: samplesCount == 0 ? "--" : String(format: "%.0f ms", minPing), theme: theme)
+                    StatItemView(label: "MIN", value: samplesCount == 0 ? "--" : String(format: "%.0f ms", locale: Self.posixLocale, minPing), theme: theme)
                     Spacer()
-                    StatItemView(label: "AVG", value: samplesCount == 0 ? "--" : String(format: "%.1f ms", avgPing), theme: theme)
+                    StatItemView(label: "AVG", value: samplesCount == 0 ? "--" : String(format: "%.1f ms", locale: Self.posixLocale, avgPing), theme: theme)
                     Spacer()
-                    StatItemView(label: "MAX", value: samplesCount == 0 ? "--" : String(format: "%.0f ms", maxPing), theme: theme)
+                    StatItemView(label: "MAX", value: samplesCount == 0 ? "--" : String(format: "%.0f ms", locale: Self.posixLocale, maxPing), theme: theme)
                     Spacer()
                     StatItemView(label: "SAMPLES", value: "\(samplesCount)", theme: theme)
                     Spacer()
@@ -451,14 +579,29 @@ public struct MainScreen: View {
                     }
                 }
 
-                // Font Size Slider
-                VStack(spacing: 6) {
-                    HStack {
+                // Font Size Slider (8.0 to 50.0 sp for Floating HUD; Menu Bar auto-clamps 9–16 pt)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
                         Text("Font Size")
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(theme.onSurface)
                         Spacer()
-                        Text(String(format: "%.1f sp", prefs.fontSizeSp))
+                        if prefs.fontSizeSp != 12.0 {
+                            Button {
+                                prefs.fontSizeSp = 12.0
+                                monitor.notifyConfigChanged()
+                            } label: {
+                                Text("Reset")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                    .foregroundColor(theme.primary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(theme.surfaceVariant)
+                                    .cornerRadius(4)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Text(String(format: "%.1f sp", locale: Self.posixLocale, prefs.fontSizeSp))
                             .font(.system(size: 12, weight: .bold, design: .monospaced))
                             .foregroundColor(theme.primary)
                             .padding(.horizontal, 8)
@@ -475,10 +618,24 @@ public struct MainScreen: View {
                                 monitor.notifyConfigChanged()
                             }
                         ),
-                        in: 9.0...18.0,
+                        in: 8.0...50.0,
                         step: 0.5
                     )
                     .tint(theme.primary)
+
+                    HStack {
+                        Text("8.0 sp")
+                            .font(.system(size: 10))
+                            .foregroundColor(theme.onSurfaceVariant)
+                        Spacer()
+                        Text("Menu Bar auto-fits 9–16 pt • HUD scales to 50 sp")
+                            .font(.system(size: 10))
+                            .foregroundColor(theme.onSurfaceVariant)
+                        Spacer()
+                        Text("50.0 sp")
+                            .font(.system(size: 10))
+                            .foregroundColor(theme.onSurfaceVariant)
+                    }
                 }
 
                 Divider()
@@ -604,13 +761,15 @@ public struct MainScreen: View {
         let sampleOrange = "\((prefs.greenThresholdMs + prefs.orangeThresholdMs) / 2)\(suffix)"
         let sampleRed = "\(prefs.orangeThresholdMs + 40)\(suffix)"
 
+        let previewFontSize = min(CGFloat(prefs.fontSizeSp), 22.0)
+
         return CardContainer(theme: theme) {
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Live Overlay Preview")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(theme.onSurface)
-                    Text(String(format: "How the indicator looks (%@, %.1f sp)", prefs.appFont.title, prefs.fontSizeSp))
+                    Text(String(format: "How the indicator looks (%@, %.1f sp)", locale: Self.posixLocale, prefs.appFont.title, prefs.fontSizeSp))
                         .font(.system(size: 12))
                         .foregroundColor(theme.onSurfaceVariant)
                 }
@@ -623,7 +782,7 @@ public struct MainScreen: View {
                         isBold: prefs.isBold,
                         isItalic: prefs.isItalic,
                         hasShadow: prefs.hasTextShadow,
-                        fontSizeSp: CGFloat(prefs.fontSizeSp),
+                        fontSizeSp: previewFontSize,
                         textColor: greenColor,
                         dotColor: LagatronColors.pingGreen,
                         sampleText: sampleGreen,
@@ -637,7 +796,7 @@ public struct MainScreen: View {
                         isBold: prefs.isBold,
                         isItalic: prefs.isItalic,
                         hasShadow: prefs.hasTextShadow,
-                        fontSizeSp: CGFloat(prefs.fontSizeSp),
+                        fontSizeSp: previewFontSize,
                         textColor: orangeColor,
                         dotColor: LagatronColors.pingOrange,
                         sampleText: sampleOrange,
@@ -651,7 +810,7 @@ public struct MainScreen: View {
                         isBold: prefs.isBold,
                         isItalic: prefs.isItalic,
                         hasShadow: prefs.hasTextShadow,
-                        fontSizeSp: CGFloat(prefs.fontSizeSp),
+                        fontSizeSp: previewFontSize,
                         textColor: redColor,
                         dotColor: LagatronColors.pingRed,
                         sampleText: sampleRed,
@@ -711,89 +870,112 @@ public struct MainScreen: View {
 
                     HStack(spacing: 6) {
                         PresetPositionButton(title: "Top Right", theme: theme) {
-                            updateFloatingPosition(x: max(40, screenW - 140), y: 36)
+                            updateFloatingPosition(x: max(40, screenW - 140), y: 36, saveAsManual: false)
                         }
                         PresetPositionButton(title: "Top Left", theme: theme) {
-                            updateFloatingPosition(x: 30, y: 36)
+                            updateFloatingPosition(x: 30, y: 36, saveAsManual: false)
                         }
                         PresetPositionButton(title: "Top Center", theme: theme) {
-                            updateFloatingPosition(x: screenW / 2 - 40, y: 36)
+                            updateFloatingPosition(x: screenW / 2 - 40, y: 36, saveAsManual: false)
                         }
                         PresetPositionButton(title: "Bottom Right", theme: theme) {
-                            updateFloatingPosition(x: max(40, screenW - 140), y: max(40, screenH - 80))
+                            updateFloatingPosition(x: max(40, screenW - 140), y: max(40, screenH - 80), saveAsManual: false)
                         }
                     }
 
-                    HStack(spacing: 16) {
-                        // D-Pad Nudge Controls (5px per tap)
+                    HStack(spacing: 14) {
+                        // D-Pad Nudge Controls (5px per tap, hold to repeat)
                         VStack(spacing: 4) {
-                            NudgeButton(icon: "chevron.up", theme: theme) {
-                                updateFloatingPosition(x: prefs.overlayX, y: max(0, prefs.overlayY - 5))
+                            NudgeButton(icon: "chevron.up", uiState: uiState, theme: theme) {
+                                updateFloatingPosition(x: prefs.overlayX, y: max(0, prefs.overlayY - 5), saveAsManual: true)
                             }
                             HStack(spacing: 6) {
-                                NudgeButton(icon: "chevron.left", theme: theme) {
-                                    updateFloatingPosition(x: max(0, prefs.overlayX - 5), y: prefs.overlayY)
+                                NudgeButton(icon: "chevron.left", uiState: uiState, theme: theme) {
+                                    updateFloatingPosition(x: max(0, prefs.overlayX - 5), y: prefs.overlayY, saveAsManual: true)
                                 }
                                 Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
                                     .font(.system(size: 14))
                                     .foregroundColor(theme.primary)
                                     .frame(width: 24, height: 24)
-                                NudgeButton(icon: "chevron.right", theme: theme) {
-                                    updateFloatingPosition(x: prefs.overlayX + 5, y: prefs.overlayY)
+                                NudgeButton(icon: "chevron.right", uiState: uiState, theme: theme) {
+                                    updateFloatingPosition(x: prefs.overlayX + 5, y: prefs.overlayY, saveAsManual: true)
                                 }
                             }
-                            NudgeButton(icon: "chevron.down", theme: theme) {
-                                updateFloatingPosition(x: prefs.overlayX, y: prefs.overlayY + 5)
+                            NudgeButton(icon: "chevron.down", uiState: uiState, theme: theme) {
+                                updateFloatingPosition(x: prefs.overlayX, y: prefs.overlayY + 5, saveAsManual: true)
                             }
                         }
-                        .frame(maxWidth: .infinity)
+                        .frame(width: 118)
 
-                        // Coordinates & Reset Card
+                        // Editable Coordinates & Reset/Last Saved Card
                         VStack(spacing: 8) {
-                            Text("Screen Coordinates")
+                            Text("Screen Coordinates (px)")
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundColor(theme.onSurfaceVariant)
 
-                            HStack(spacing: 24) {
-                                VStack(spacing: 2) {
-                                    Text("X")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(theme.primary)
-                                    Text("\(prefs.overlayX)")
-                                        .font(.system(size: 15, weight: .heavy, design: .monospaced))
-                                        .foregroundColor(theme.onSurface)
-                                }
-                                VStack(spacing: 2) {
-                                    Text("Y")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(theme.primary)
-                                    Text("\(prefs.overlayY)")
-                                        .font(.system(size: 15, weight: .heavy, design: .monospaced))
-                                        .foregroundColor(theme.onSurface)
-                                }
-                            }
-
-                            Button {
-                                updateFloatingPosition(x: max(40, screenW - 140), y: 36)
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "arrow.counterclockwise")
-                                    Text("Default")
-                                }
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(theme.onSurface)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 5)
-                                .background(theme.surface)
-                                .cornerRadius(6)
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .stroke(theme.outline, lineWidth: 1)
+                            HStack(spacing: 10) {
+                                coordinateField(
+                                    label: "X",
+                                    text: $uiState.xInputText,
+                                    onCommit: { commitCoordinateInputs() }
+                                )
+                                coordinateField(
+                                    label: "Y",
+                                    text: $uiState.yInputText,
+                                    onCommit: { commitCoordinateInputs() }
                                 )
                             }
-                            .buttonStyle(.plain)
+
+                            HStack(spacing: 6) {
+                                Button {
+                                    updateFloatingPosition(x: max(40, screenW - 140), y: 36, saveAsManual: false)
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "arrow.counterclockwise")
+                                            .font(.system(size: 10.5, weight: .bold))
+                                        Text("Default")
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(theme.onSurface)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 5)
+                                    .background(theme.surface)
+                                    .cornerRadius(6)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(theme.outline, lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    updateFloatingPosition(
+                                        x: prefs.lastSavedOverlayX,
+                                        y: prefs.lastSavedOverlayY,
+                                        saveAsManual: false
+                                    )
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "pin.fill")
+                                            .font(.system(size: 10, weight: .bold))
+                                        Text("Last Saved")
+                                    }
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundColor(theme.primary)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 5)
+                                    .background(theme.surface)
+                                    .cornerRadius(6)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(theme.primary.opacity(0.45), lineWidth: 1)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                                .help("Restore last manually dragged or typed position (\(prefs.lastSavedOverlayX), \(prefs.lastSavedOverlayY))")
+                            }
                         }
-                        .padding(12)
+                        .padding(10)
                         .frame(maxWidth: .infinity)
                         .background(theme.surfaceVariant)
                         .cornerRadius(12)
@@ -802,15 +984,449 @@ public struct MainScreen: View {
                                 .stroke(theme.outline.opacity(0.5), lineWidth: 1)
                         )
                     }
+
+                    Divider()
+                        .background(theme.outline.opacity(0.4))
+
+                    HStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: prefs.lockOverlayPosition ? "lock.fill" : "lock.open")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(prefs.lockOverlayPosition ? theme.primary : theme.onSurfaceVariant)
+                                .frame(width: 20)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Lock HUD Position (Click-Through)")
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(theme.onSurface)
+                                Text("Pass clicks through the HUD to apps underneath (toggle anytime via Menu Bar ⌘L)")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(theme.onSurfaceVariant)
+                            }
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { prefs.lockOverlayPosition },
+                            set: { locked in
+                                prefs.lockOverlayPosition = locked
+                                FloatingOverlayController.shared.updateMouseLock()
+                            }
+                        ))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .tint(theme.primary)
+                    }
                 }
             }
         }
     }
 
-    private func updateFloatingPosition(x: Int, y: Int) {
-        prefs.overlayX = x
-        prefs.overlayY = y
+    private func coordinateField(label: String, text: Binding<String>, onCommit: @escaping () -> Void) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .font(.system(size: 11, weight: .heavy))
+                .foregroundColor(theme.primary)
+            TextField("0", text: text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13.5, weight: .bold, design: .monospaced))
+                .foregroundColor(theme.onSurface)
+                .multilineTextAlignment(.trailing)
+                .onSubmit {
+                    onCommit()
+                }
+                .onChange(of: text.wrappedValue) { newVal in
+                    let digitsOnly = newVal.filter { $0.isNumber }
+                    if digitsOnly != newVal {
+                        text.wrappedValue = digitsOnly
+                        return
+                    }
+                    if let parsed = Int(digitsOnly), parsed >= 0, parsed <= 16000 {
+                        if label == "X" && parsed != prefs.overlayX {
+                            updateFloatingPosition(x: parsed, y: prefs.overlayY, saveAsManual: true)
+                        } else if label == "Y" && parsed != prefs.overlayY {
+                            updateFloatingPosition(x: prefs.overlayX, y: parsed, saveAsManual: true)
+                        }
+                    }
+                }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity)
+        .background(theme.surface)
+        .cornerRadius(7)
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(theme.outline, lineWidth: 1)
+        )
+    }
+
+    private func commitCoordinateInputs() {
+        let newX = max(0, min(16000, Int(uiState.xInputText) ?? prefs.overlayX))
+        let newY = max(0, min(16000, Int(uiState.yInputText) ?? prefs.overlayY))
+        uiState.xInputText = "\(newX)"
+        uiState.yInputText = "\(newY)"
+        updateFloatingPosition(x: newX, y: newY, saveAsManual: true)
+    }
+
+    private func updateFloatingPosition(x: Int, y: Int, saveAsManual: Bool) {
+        if saveAsManual {
+            prefs.saveManualOverlayPosition(x: x, y: y)
+        } else {
+            prefs.overlayX = x
+            prefs.overlayY = y
+        }
         FloatingOverlayController.shared.applyPosition(x: x, y: y)
+    }
+
+    // MARK: - Block Floating HUD in Selected Apps Card
+    private var blockedAppsCard: some View {
+        let blockedSorted = Array(prefs.blockedBundleIds).sorted {
+            MacAppScanner.resolveAppName(bundleId: $0).localizedCaseInsensitiveCompare(
+                MacAppScanner.resolveAppName(bundleId: $1)
+            ) == .orderedAscending
+        }
+
+        return CardContainer(theme: theme) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Block Floating HUD in Apps")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundColor(theme.onSurface)
+                        Text("Auto-hide the on-screen Floating HUD when selected apps are frontmost")
+                            .font(.system(size: 12))
+                            .foregroundColor(theme.onSurfaceVariant)
+                    }
+                    Spacer()
+                    Toggle("", isOn: Binding(
+                        get: { prefs.blockAppsEnabled },
+                        set: { enabled in
+                            prefs.blockAppsEnabled = enabled
+                            monitor.evaluateFrontmostApp()
+                            FloatingOverlayController.shared.updateVisibilityAndContent(result: monitor.latestPing)
+                        }
+                    ))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .tint(theme.primary)
+                }
+
+                if prefs.blockAppsEnabled {
+                    Divider()
+                        .background(theme.outline.opacity(0.4))
+
+                    HStack {
+                        let count = blockedSorted.count
+                        Text(count == 0 ? "No apps blocked yet" : "\(count) \(count == 1 ? "app" : "apps") blocked")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(theme.onSurfaceVariant)
+
+                        Spacer()
+
+                        Button {
+                            openBlockedAppsPicker()
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "square.grid.2x2")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("Choose Apps…")
+                                    .font(.system(size: 12, weight: .bold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(theme.primary)
+                            .cornerRadius(8)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
+                    if !blockedSorted.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 6)], spacing: 6) {
+                            ForEach(blockedSorted, id: \.self) { bundleId in
+                                let appName = MacAppScanner.resolveAppName(bundleId: bundleId)
+                                HStack(spacing: 5) {
+                                    Text(appName)
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundColor(theme.onSurface)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 2)
+                                    Button {
+                                        prefs.blockedBundleIds.remove(bundleId)
+                                        monitor.evaluateFrontmostApp()
+                                        FloatingOverlayController.shared.updateVisibilityAndContent(result: monitor.latestPing)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .font(.system(size: 12))
+                                            .foregroundColor(theme.onSurfaceVariant)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Unblock \(appName)")
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(theme.surfaceVariant)
+                                .cornerRadius(8)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 8)
+                                        .stroke(theme.outline, lineWidth: 1)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func openBlockedAppsPicker() {
+        uiState.appSearchQuery = ""
+        uiState.showBlockedOnly = false
+        uiState.showBlockedAppsPicker = true
+        guard uiState.installedApps.isEmpty && !uiState.isLoadingApps else { return }
+        uiState.isLoadingApps = true
+        Task.detached(priority: .userInitiated) {
+            let scanned = MacAppScanner.loadInstalledApps()
+            await MainActor.run {
+                MainScreenUIState.shared.installedApps = scanned
+                MainScreenUIState.shared.isLoadingApps = false
+            }
+        }
+    }
+
+    private var blockedAppsPickerView: some View {
+        let query = uiState.appSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filteredApps = uiState.installedApps.filter { app in
+            let matchesFilter = !uiState.showBlockedOnly || prefs.blockedBundleIds.contains(app.bundleId)
+            guard matchesFilter else { return false }
+            guard !query.isEmpty else { return true }
+            return app.name.localizedCaseInsensitiveContains(query) ||
+                   app.bundleId.localizedCaseInsensitiveContains(query)
+        }
+
+        return VStack(spacing: 0) {
+            VStack(spacing: 10) {
+                // Search Bar
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(theme.onSurfaceVariant)
+                    TextField("Search installed Mac apps or bundle ID…", text: $uiState.appSearchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .foregroundColor(theme.onSurface)
+                    if !uiState.appSearchQuery.isEmpty {
+                        Button {
+                            uiState.appSearchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 13))
+                                .foregroundColor(theme.onSurfaceVariant)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(theme.surfaceVariant)
+                .cornerRadius(9)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(theme.outline, lineWidth: 1)
+                )
+
+                // Filter Chips & Clear All
+                HStack(spacing: 8) {
+                    ChipButton(
+                        title: "All (\(uiState.installedApps.count))",
+                        isSelected: !uiState.showBlockedOnly,
+                        showCheckmark: false,
+                        theme: theme
+                    ) {
+                        uiState.showBlockedOnly = false
+                    }
+                    .frame(width: 105)
+
+                    ChipButton(
+                        title: "Blocked (\(prefs.blockedBundleIds.count))",
+                        isSelected: uiState.showBlockedOnly,
+                        showCheckmark: false,
+                        theme: theme
+                    ) {
+                        uiState.showBlockedOnly = true
+                    }
+                    .frame(width: 120)
+
+                    Spacer()
+
+                    if !prefs.blockedBundleIds.isEmpty {
+                        Button {
+                            prefs.blockedBundleIds.removeAll()
+                            monitor.evaluateFrontmostApp()
+                            FloatingOverlayController.shared.updateVisibilityAndContent(result: monitor.latestPing)
+                        } label: {
+                            Text("Clear All")
+                                .font(.system(size: 11.5, weight: .bold))
+                                .foregroundColor(LagatronColors.pingRed)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .background(LagatronColors.pingRed.opacity(0.12))
+                                .cornerRadius(7)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .padding(12)
+            .background(theme.surface)
+            .overlay(
+                Rectangle()
+                    .frame(height: 1)
+                    .foregroundColor(theme.outline),
+                alignment: .bottom
+            )
+
+            if uiState.isLoadingApps {
+                VStack(spacing: 10) {
+                    Spacer()
+                    ProgressView()
+                        .controlSize(.regular)
+                    Text("Scanning installed macOS applications…")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(theme.onSurfaceVariant)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if filteredApps.isEmpty {
+                VStack(spacing: 8) {
+                    Spacer()
+                    Image(systemName: "app.dashed")
+                        .font(.system(size: 28))
+                        .foregroundColor(theme.onSurfaceVariant)
+                    Text(uiState.showBlockedOnly ? "No blocked apps match your filter" : "No applications found")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(theme.onSurfaceVariant)
+                    Spacer()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVStack(spacing: 6) {
+                        ForEach(filteredApps) { app in
+                            let isBlocked = prefs.blockedBundleIds.contains(app.bundleId)
+                            HStack(spacing: 10) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: app.appPath))
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: 30, height: 30)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(app.name)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(theme.onSurface)
+                                        .lineLimit(1)
+                                    Text(app.bundleId)
+                                        .font(.system(size: 10.5, design: .monospaced))
+                                        .foregroundColor(theme.onSurfaceVariant)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Toggle("", isOn: Binding(
+                                    get: { isBlocked },
+                                    set: { blocked in
+                                        if blocked {
+                                            prefs.blockedBundleIds.insert(app.bundleId)
+                                        } else {
+                                            prefs.blockedBundleIds.remove(app.bundleId)
+                                        }
+                                        monitor.evaluateFrontmostApp()
+                                        FloatingOverlayController.shared.updateVisibilityAndContent(result: monitor.latestPing)
+                                    }
+                                ))
+                                .labelsHidden()
+                                .toggleStyle(.switch)
+                                .tint(theme.primary)
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(isBlocked ? theme.surfaceVariant : theme.surface)
+                            .cornerRadius(10)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10)
+                                    .stroke(isBlocked ? theme.primary.opacity(0.6) : theme.outline.opacity(0.6), lineWidth: 1)
+                            )
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+
+            // Done Footer Bar
+            VStack(spacing: 0) {
+                Rectangle()
+                    .frame(height: 1)
+                    .foregroundColor(theme.outline)
+                Button {
+                    uiState.showBlockedAppsPicker = false
+                } label: {
+                    Text("Done (\(prefs.blockedBundleIds.count) Blocked)")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(theme.primary)
+                        .cornerRadius(10)
+                }
+                .buttonStyle(.plain)
+                .padding(12)
+                .background(theme.surface)
+            }
+        }
+    }
+
+    // MARK: - 3-Way Theme Mode Selector Card
+    private var themeModeSelectorCard: some View {
+        CardContainer(theme: theme) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Appearance & Theme")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(theme.onSurface)
+                    Text("Follow macOS appearance automatically or lock Dark / Light palette")
+                        .font(.system(size: 12))
+                        .foregroundColor(theme.onSurfaceVariant)
+                }
+
+                HStack(spacing: 8) {
+                    ForEach(ThemeMode.allCases) { mode in
+                        let isSelected = (prefs.themeMode == mode)
+                        Button {
+                            prefs.themeMode = mode
+                        } label: {
+                            VStack(spacing: 4) {
+                                Image(systemName: mode.iconName)
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(isSelected ? .white : theme.primary)
+                                Text(mode == .system ? "System" : (mode == .dark ? "Dark" : "Light"))
+                                    .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
+                                    .foregroundColor(isSelected ? .white : theme.onSurface)
+                            }
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity)
+                            .background(isSelected ? theme.primary : theme.surfaceVariant)
+                            .cornerRadius(9)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9)
+                                    .stroke(isSelected ? theme.primary : theme.outline, lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .help(mode.description)
+                    }
+                }
+            }
+        }
     }
 
     // MARK: - Start on Boot Card
@@ -935,7 +1551,7 @@ public struct MainScreen: View {
                         Spacer()
 
                         VStack(alignment: .trailing, spacing: 3) {
-                            Text("v1.1-RC2-Beta")
+                            Text(appVersionString)
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .foregroundColor(theme.primary)
                                 .padding(.horizontal, 8)
@@ -947,7 +1563,7 @@ public struct MainScreen: View {
                                         .stroke(theme.primary.opacity(0.35), lineWidth: 1)
                                 )
 
-                            Text("Build 4")
+                            Text("Build \(appBuildString)")
                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .foregroundColor(theme.onSurfaceVariant)
                         }
@@ -973,7 +1589,7 @@ public struct MainScreen: View {
                         HStack(spacing: 5) {
                             Image(systemName: "timer")
                                 .font(.system(size: 10, weight: .bold))
-                            Text(String(format: "Interval: %.1fs", Double(prefs.intervalMs) / 1000.0))
+                            Text(String(format: "Interval: %.1fs", locale: Self.posixLocale, Double(monitor.effectiveIntervalMs) / 1000.0))
                                 .font(.system(size: 10, weight: .bold))
                         }
                         .foregroundColor(theme.onSurfaceVariant)
@@ -981,7 +1597,7 @@ public struct MainScreen: View {
                         HStack(spacing: 5) {
                             Image(systemName: "cpu")
                                 .font(.system(size: 10, weight: .bold))
-                            Text("Subprocess ICMP")
+                            Text("ICMP + TCP Auto")
                                 .font(.system(size: 10, weight: .bold))
                         }
                         .foregroundColor(theme.onSurfaceVariant)
@@ -1048,10 +1664,10 @@ public struct MainScreen: View {
                 aboutSectionGroup(header: "RELEASE NOTES & WHAT'S NEW") {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Lagatron for macOS v1.1-RC2-Beta")
+                            Text("Lagatron for macOS \(appVersionString)")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundColor(theme.onSurface)
-                            Text("Release Candidate 2 • November 2026")
+                            Text("Full Android v1.1.0 Feature & Battery Parity")
                                 .font(.system(size: 10.5))
                                 .foregroundColor(theme.onSurfaceVariant)
                         }
@@ -1071,24 +1687,24 @@ public struct MainScreen: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         whatsNewRow(
-                            title: "Release Candidate 1 Final Optimizations",
-                            detail: "Optimized ping parser pipeline with reduced regex overhead and faster socket fallback."
+                            title: "Per-App Floating HUD Auto-Hide",
+                            detail: "Choose installed macOS apps (video players, meetings, or games) to automatically hide the Floating HUD when focused."
                         )
                         whatsNewRow(
-                            title: "Cross-Platform Parity with Keyboardy",
-                            detail: "Upgraded information screens and diagnostic telemetry cards across macOS and Android."
+                            title: "Click-Through HUD Lock & Precision Coordinates",
+                            detail: "Lock the Floating HUD for 100% mouse click-through, edit exact X/Y coordinates, hold D-pad buttons to repeat, or restore Last Saved placement."
                         )
                         whatsNewRow(
-                            title: "Universal Apple Silicon & Intel",
-                            detail: "Full native binary support compiled with zero external runtime dependencies."
+                            title: "3-Way Appearance & 8–50 sp Scaling",
+                            detail: "Follow macOS System Default appearance automatically or lock Dark/Light themes, and scale Floating HUD typography up to 50 sp."
                         )
                         whatsNewRow(
-                            title: "Enhanced Floating HUD",
-                            detail: "Smoother drag gesture tracking and auto-saving window coordinates across reboots."
+                            title: "Automatic ICMP → TCP Switchover",
+                            detail: "Seamlessly switches to non-blocking TCP probes after 3 blocked ICMP attempts and periodically re-probes native ICMP."
                         )
                         whatsNewRow(
-                            title: "Automated GitHub Releases",
-                            detail: "Automated multi-platform GitHub Releases with verifiable SHA-256 checksums."
+                            title: "NWPathMonitor, Display Sleep & Low Power Mode",
+                            detail: "Event-driven offline pause/resume, display-sleep suspension, and automatic 5.0s floor under macOS Low Power Mode."
                         )
                     }
                 }
@@ -1187,7 +1803,7 @@ public struct MainScreen: View {
                 // 5. FOOTER
                 HStack {
                     Spacer()
-                    Text("Designed & Engineered by Medusko • Lagatron v1.1-RC2-Beta (Build 4)")
+                    Text("Designed & Engineered by Medusko • Lagatron \(appVersionString) (Build \(appBuildString))")
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundColor(theme.onSurfaceVariant.opacity(0.8))
                     Spacer()
@@ -1538,23 +2154,35 @@ private struct ThresholdBadgeView: View {
 
 private struct NudgeButton: View {
     let icon: String
+    @ObservedObject var uiState: MainScreenUIState
     let theme: ThemePalette
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundColor(theme.onSurface)
-                .frame(width: 36, height: 32)
-                .background(theme.surfaceVariant)
-                .cornerRadius(8)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(theme.outline.opacity(0.6), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
+        let isPressing = (uiState.activeNudgeIcon == icon)
+        Image(systemName: icon)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundColor(theme.onSurface)
+            .frame(width: 36, height: 32)
+            .background(isPressing ? theme.primary.opacity(0.22) : theme.surfaceVariant)
+            .cornerRadius(8)
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(isPressing ? theme.primary : theme.outline.opacity(0.6), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        uiState.beginNudge(icon: icon, action: action)
+                    }
+                    .onEnded { _ in
+                        uiState.endNudge(icon: icon)
+                    }
+            )
+            .onDisappear {
+                uiState.endNudge(icon: icon)
+            }
     }
 }
 

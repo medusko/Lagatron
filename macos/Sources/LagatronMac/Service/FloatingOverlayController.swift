@@ -13,11 +13,16 @@ public final class FloatingOverlayController {
     private init() {}
 
     public func updateVisibilityAndContent(result: PingResult?) {
-        if prefs.isServiceRunning && prefs.showFloatingOverlay {
+        let suppressed = PingMonitorService.shared.isSuppressedByBlockedApp
+        if prefs.isServiceRunning && prefs.showFloatingOverlay && !suppressed {
             showOrUpdate(result: result)
         } else {
             hide()
         }
+    }
+
+    public func updateMouseLock() {
+        panel?.ignoresMouseEvents = prefs.lockOverlayPosition
     }
 
     public func showOrUpdate(result: PingResult?) {
@@ -35,6 +40,7 @@ public final class FloatingOverlayController {
         )
 
         if let panel = panel, let hostingView = hostingView {
+            panel.ignoresMouseEvents = prefs.lockOverlayPosition
             if lastBadgeView != badgeView {
                 lastBadgeView = badgeView
                 hostingView.rootView = badgeView
@@ -44,7 +50,10 @@ public final class FloatingOverlayController {
 
                 var frame = panel.frame
                 if abs(frame.width - targetWidth) > 1 || abs(frame.height - targetHeight) > 1 {
+                    let oldHeight = frame.height
                     frame.size = CGSize(width: targetWidth, height: targetHeight)
+                    // Keep top edge anchored when font size scales dynamically (8-50 sp)
+                    frame.origin.y -= (targetHeight - oldHeight)
                     panel.setFrame(frame, display: true)
                 }
             }
@@ -57,8 +66,7 @@ public final class FloatingOverlayController {
         lastBadgeView = badgeView
         let hosting = DraggableHostingView(rootView: badgeView) { [weak self] newX, newY in
             guard let self = self else { return }
-            self.prefs.overlayX = newX
-            self.prefs.overlayY = newY
+            self.prefs.saveManualOverlayPosition(x: newX, y: newY)
         }
         let size = hosting.fittingSize
         let contentRect = NSRect(x: 0, y: 0, width: max(48, size.width), height: max(26, size.height))
@@ -75,6 +83,7 @@ public final class FloatingOverlayController {
         newPanel.level = .statusBar
         newPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         newPanel.isMovableByWindowBackground = false
+        newPanel.ignoresMouseEvents = prefs.lockOverlayPosition
         newPanel.contentView = hosting
 
         self.hostingView = hosting
@@ -120,13 +129,13 @@ private final class DraggableHostingView<Content: View>: NSHostingView<Content> 
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
-        guard let window = self.window else { return }
+        guard let window = self.window, !window.ignoresMouseEvents else { return }
         initialWindowOrigin = window.frame.origin
         initialMouseLocation = NSEvent.mouseLocation
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let window = self.window else { return }
+        guard let window = self.window, !window.ignoresMouseEvents else { return }
         let currentMouse = NSEvent.mouseLocation
         let dx = currentMouse.x - initialMouseLocation.x
         let dy = currentMouse.y - initialMouseLocation.y
@@ -135,7 +144,7 @@ private final class DraggableHostingView<Content: View>: NSHostingView<Content> 
     }
 
     override func mouseUp(with event: NSEvent) {
-        guard let window = self.window else { return }
+        guard let window = self.window, !window.ignoresMouseEvents else { return }
         let screenFrame = window.screen?.frame ?? NSScreen.main?.frame ?? NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let topLeftX = Int(round(window.frame.minX - screenFrame.minX))
         let topLeftY = Int(round(screenFrame.maxY - window.frame.maxY))

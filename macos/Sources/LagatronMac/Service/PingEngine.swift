@@ -13,10 +13,15 @@ public final class PingEngine {
     }
     private static var addressCache: [String: CachedAddr] = [:]
     private static let cacheLock = NSLock()
+    private static let posixLocale = Locale(identifier: "en_US_POSIX")
+    private static let maxConsecutiveIcmpFailures = 3
+    private static let tcpFallbackCooldownSec: TimeInterval = 60.0
 
     private final class StreamCancellationState: @unchecked Sendable {
         private let lock = NSLock()
         private var cancelled = false
+        private var activeProcess: Process? = nil
+        private var activeHandle: FileHandle? = nil
 
         var isCancelled: Bool {
             lock.lock()
@@ -24,10 +29,34 @@ public final class PingEngine {
             return cancelled
         }
 
+        func setActiveProcess(_ process: Process?, handle: FileHandle?) {
+            lock.lock()
+            activeProcess = process
+            activeHandle = handle
+            let shouldTerminate = cancelled
+            lock.unlock()
+
+            if shouldTerminate {
+                if let p = process, p.isRunning {
+                    p.terminate()
+                }
+                try? handle?.close()
+            }
+        }
+
         func cancel() {
             lock.lock()
             cancelled = true
+            let proc = activeProcess
+            let handle = activeHandle
+            activeProcess = nil
+            activeHandle = nil
             lock.unlock()
+
+            if let proc = proc, proc.isRunning {
+                proc.terminate()
+            }
+            try? handle?.close()
         }
     }
 
@@ -39,87 +68,135 @@ public final class PingEngine {
         return trimmed
     }
 
-    // MARK: - Persistent Streaming Ping
+    // MARK: - Persistent Streaming Ping with Automatic ICMP -> TCP Switchover
     public static func stream(host: String, intervalMs: Int) -> AsyncStream<PingResult> {
         let safeHost = sanitizeHost(host)
         return AsyncStream { continuation in
             let state = StreamCancellationState()
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/sbin/ping")
-            let intervalSec = String(format: "%.2f", max(0.25, Double(intervalMs) / 1000.0))
-            process.arguments = ["-n", "-i", intervalSec, "--", safeHost]
-
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            let handle = pipe.fileHandleForReading
 
             continuation.onTermination = { @Sendable _ in
                 state.cancel()
-                if process.isRunning {
-                    process.terminate()
-                }
-                try? handle.close()
             }
 
             DispatchQueue.global(qos: .utility).async {
-                defer {
-                    try? handle.close()
-                }
+                let intervalSec = String(
+                    format: "%.2f",
+                    locale: posixLocale,
+                    max(0.25, Double(intervalMs) / 1000.0)
+                )
 
-                if state.isCancelled {
-                    continuation.finish()
-                    return
-                }
+                while !state.isCancelled {
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/sbin/ping")
+                    process.arguments = ["-n", "-i", intervalSec, "--", safeHost]
 
-                do {
-                    try process.run()
-                } catch {
-                    if !state.isCancelled {
-                        runTcpFallbackLoop(host: safeHost, intervalMs: intervalMs, state: state, continuation: continuation)
-                    } else {
-                        continuation.finish()
-                    }
-                    return
-                }
+                    let pipe = Pipe()
+                    process.standardOutput = pipe
+                    process.standardError = pipe
+                    let handle = pipe.fileHandleForReading
+                    state.setActiveProcess(process, handle: handle)
 
-                var buffer = Data()
-                var receivedAnyOutput = false
-
-                while !state.isCancelled && process.isRunning {
-                    let chunk = handle.availableData
-                    if chunk.isEmpty {
+                    do {
+                        try process.run()
+                    } catch {
+                        state.setActiveProcess(nil, handle: nil)
+                        try? handle.close()
+                        if !state.isCancelled {
+                            runTcpFallbackLoop(
+                                host: safeHost,
+                                intervalMs: intervalMs,
+                                durationLimitSec: nil,
+                                state: state,
+                                continuation: continuation
+                            )
+                        }
                         break
                     }
-                    buffer.append(chunk)
 
-                    while let newlineRange = buffer.range(of: Data([0x0A])) { // '\n'
-                        let lineData = buffer.subdata(in: 0..<newlineRange.lowerBound)
-                        buffer.removeSubrange(0..<newlineRange.upperBound)
+                    var buffer = Data()
+                    var receivedAnyOutput = false
+                    var consecutiveFailures = 0
+                    var switchedToTcp = false
 
-                        if let line = String(data: lineData, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines), !line.isEmpty {
-                            if let result = parsePingLine(line, host: safeHost) {
-                                receivedAnyOutput = true
+                    pingReadLoop: while !state.isCancelled && process.isRunning {
+                        let chunk = handle.availableData
+                        if chunk.isEmpty {
+                            break
+                        }
+                        buffer.append(chunk)
+
+                        while let newlineRange = buffer.range(of: Data([0x0A])) { // '\n'
+                            let lineData = buffer.subdata(in: 0..<newlineRange.lowerBound)
+                            buffer.removeSubrange(0..<newlineRange.upperBound)
+
+                            guard let line = String(data: lineData, encoding: .utf8)?
+                                .trimmingCharacters(in: .whitespacesAndNewlines),
+                                  !line.isEmpty,
+                                  let result = parsePingLine(line, host: safeHost) else {
+                                continue
+                            }
+
+                            receivedAnyOutput = true
+                            if result.isSuccess {
+                                consecutiveFailures = 0
                                 if case .terminated = continuation.yield(result) {
                                     state.cancel()
-                                    break
+                                    break pingReadLoop
+                                }
+                            } else {
+                                consecutiveFailures += 1
+                                if consecutiveFailures >= maxConsecutiveIcmpFailures {
+                                    let tcpProbe = executeTcpPing(host: safeHost)
+                                    if tcpProbe.isSuccess {
+                                        if case .terminated = continuation.yield(tcpProbe) {
+                                            state.cancel()
+                                        } else {
+                                            switchedToTcp = true
+                                        }
+                                        break pingReadLoop
+                                    } else {
+                                        consecutiveFailures = 0
+                                        if case .terminated = continuation.yield(result) {
+                                            state.cancel()
+                                            break pingReadLoop
+                                        }
+                                    }
+                                } else {
+                                    if case .terminated = continuation.yield(result) {
+                                        state.cancel()
+                                        break pingReadLoop
+                                    }
                                 }
                             }
                         }
                     }
+
+                    state.setActiveProcess(nil, handle: nil)
+                    try? handle.close()
+                    if process.isRunning {
+                        process.terminate()
+                    }
+                    process.waitUntilExit()
+
+                    if state.isCancelled {
+                        break
+                    }
+
+                    if switchedToTcp || !receivedAnyOutput {
+                        runTcpFallbackLoop(
+                            host: safeHost,
+                            intervalMs: intervalMs,
+                            durationLimitSec: tcpFallbackCooldownSec,
+                            state: state,
+                            continuation: continuation
+                        )
+                    } else {
+                        // Avoid tight restart loop if /sbin/ping exited unexpectedly
+                        Thread.sleep(forTimeInterval: max(0.5, Double(intervalMs) / 1000.0))
+                    }
                 }
 
-                if process.isRunning {
-                    process.terminate()
-                }
-                process.waitUntilExit()
-
-                // If process exited without producing valid pings (e.g., DNS error, permission, or blocked ICMP) and wasn't cancelled, fall back to TCP
-                if !receivedAnyOutput && !state.isCancelled {
-                    runTcpFallbackLoop(host: safeHost, intervalMs: intervalMs, state: state, continuation: continuation)
-                } else {
-                    continuation.finish()
-                }
+                continuation.finish()
             }
         }
     }
@@ -127,11 +204,17 @@ public final class PingEngine {
     private static func runTcpFallbackLoop(
         host: String,
         intervalMs: Int,
+        durationLimitSec: TimeInterval?,
         state: StreamCancellationState,
         continuation: AsyncStream<PingResult>.Continuation
     ) {
         let totalSleepSec = max(0.25, Double(intervalMs) / 1000.0)
+        let deadline: TimeInterval? = durationLimitSec.map { Date().timeIntervalSince1970 + $0 }
+
         while !state.isCancelled {
+            if let deadline = deadline, Date().timeIntervalSince1970 >= deadline {
+                return
+            }
             let res = executeTcpPing(host: host)
             if state.isCancelled { break }
             if case .terminated = continuation.yield(res) {
@@ -141,12 +224,14 @@ public final class PingEngine {
             var slept = 0.0
             let step = 0.1
             while slept < totalSleepSec && !state.isCancelled {
+                if let deadline = deadline, Date().timeIntervalSince1970 >= deadline {
+                    return
+                }
                 let remaining = min(step, totalSleepSec - slept)
                 Thread.sleep(forTimeInterval: remaining)
                 slept += remaining
             }
         }
-        continuation.finish()
     }
 
     public static func parsePingLine(_ line: String, host: String) -> PingResult? {
@@ -155,12 +240,19 @@ public final class PingEngine {
             let afterTime = line[timeRange.upperBound...]
             if let msRange = afterTime.range(of: " ms") {
                 let numPart = afterTime[..<msRange.lowerBound].trimmingCharacters(in: .whitespaces)
-                if let latency = Float(numPart) {
+                if let latency = Float(numPart), latency >= 0 {
                     return PingResult(latencyMs: latency, isSuccess: true, host: host)
                 }
             }
         }
-        if line.contains("Request timeout") || line.contains("100.0% packet loss") || line.contains("Host is down") || line.contains("No route to host") {
+        if line.contains("Request timeout") ||
+           line.contains("100.0% packet loss") ||
+           line.contains("Host is down") ||
+           line.contains("No route to host") ||
+           line.contains("Network is unreachable") ||
+           line.contains("Communication prohibited") ||
+           line.contains("Permission denied") ||
+           line.contains("sendto:") {
             return PingResult(latencyMs: nil, isSuccess: false, host: host)
         }
         return nil
@@ -221,19 +313,31 @@ public final class PingEngine {
         let preferred = preferredTcpPort[host]
         cacheLock.unlock()
 
-        var ports: [UInt16] = [53, 443, 80]
+        let defaultPorts: [UInt16] = [53, 443, 80]
+        let portsToTry: [UInt16]
+        let perPortTimeoutMs: Int32
         if let p = preferred {
-            ports.removeAll(where: { $0 == p })
-            ports.insert(p, at: 0)
+            let fallback = defaultPorts.first(where: { $0 != p }) ?? 443
+            portsToTry = [p, fallback]
+            perPortTimeoutMs = 800
+        } else {
+            portsToTry = defaultPorts
+            perPortTimeoutMs = 900
         }
 
-        for port in ports {
-            if let durationMs = measureTcpConnect(host: host, port: port, timeoutMs: 1000) {
+        for port in portsToTry {
+            if let durationMs = measureTcpConnect(host: host, port: port, timeoutMs: perPortTimeoutMs) {
                 cacheLock.lock()
                 preferredTcpPort[host] = port
                 cacheLock.unlock()
                 return PingResult(latencyMs: durationMs, isSuccess: true, host: host)
             }
+        }
+
+        if preferred != nil {
+            cacheLock.lock()
+            preferredTcpPort.removeValue(forKey: host)
+            cacheLock.unlock()
         }
         return PingResult(latencyMs: nil, isSuccess: false, host: host)
     }

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import AppKit
 import ServiceManagement
 
 @MainActor
@@ -7,6 +8,7 @@ public final class AppPreferences: ObservableObject {
     public static let shared = AppPreferences()
 
     private let defaults = UserDefaults.standard
+    private var appearanceObserver: Any? = nil
 
     private enum Keys {
         static let presetServer = "preset_server"
@@ -14,6 +16,11 @@ public final class AppPreferences: ObservableObject {
         static let displayMode = "display_mode"
         static let overlayX = "overlay_x"
         static let overlayY = "overlay_y"
+        static let lastSavedOverlayX = "last_saved_overlay_x"
+        static let lastSavedOverlayY = "last_saved_overlay_y"
+        static let lockOverlayPosition = "lock_overlay_position"
+        static let blockAppsEnabled = "block_apps_enabled"
+        static let blockedBundleIds = "blocked_bundle_ids"
         static let intervalMs = "interval_ms"
         static let serviceActive = "service_active"
         static let themeMode = "theme_mode"
@@ -70,7 +77,14 @@ public final class AppPreferences: ObservableObject {
     }
 
     @Published public var fontSizeSp: Float {
-        didSet { defaults.set(fontSizeSp, forKey: Keys.fontSizeSp) }
+        didSet {
+            let clamped = min(max(fontSizeSp, 8.0), 50.0)
+            if fontSizeSp != clamped {
+                fontSizeSp = clamped
+                return
+            }
+            defaults.set(clamped, forKey: Keys.fontSizeSp)
+        }
     }
 
     @Published public var startOnBoot: Bool {
@@ -84,12 +98,32 @@ public final class AppPreferences: ObservableObject {
         didSet { defaults.set(showFloatingOverlay, forKey: Keys.showFloatingOverlay) }
     }
 
+    @Published public var lockOverlayPosition: Bool {
+        didSet { defaults.set(lockOverlayPosition, forKey: Keys.lockOverlayPosition) }
+    }
+
+    @Published public var blockAppsEnabled: Bool {
+        didSet { defaults.set(blockAppsEnabled, forKey: Keys.blockAppsEnabled) }
+    }
+
+    @Published public var blockedBundleIds: Set<String> {
+        didSet { defaults.set(Array(blockedBundleIds).sorted(), forKey: Keys.blockedBundleIds) }
+    }
+
     @Published public var overlayX: Int {
         didSet { defaults.set(overlayX, forKey: Keys.overlayX) }
     }
 
     @Published public var overlayY: Int {
         didSet { defaults.set(overlayY, forKey: Keys.overlayY) }
+    }
+
+    @Published public var lastSavedOverlayX: Int {
+        didSet { defaults.set(lastSavedOverlayX, forKey: Keys.lastSavedOverlayX) }
+    }
+
+    @Published public var lastSavedOverlayY: Int {
+        didSet { defaults.set(lastSavedOverlayY, forKey: Keys.lastSavedOverlayY) }
     }
 
     @Published public var intervalMs: Int {
@@ -100,8 +134,18 @@ public final class AppPreferences: ObservableObject {
         didSet { defaults.set(isServiceRunning, forKey: Keys.serviceActive) }
     }
 
-    @Published public var isDarkMode: Bool {
-        didSet { defaults.set(isDarkMode ? "DARK" : "LIGHT", forKey: Keys.themeMode) }
+    @Published public var themeMode: ThemeMode {
+        didSet { defaults.set(themeMode.rawValue, forKey: Keys.themeMode) }
+    }
+
+    @Published public private(set) var systemIsDark: Bool
+
+    public var effectiveIsDarkMode: Bool {
+        switch themeMode {
+        case .dark: return true
+        case .light: return false
+        case .system: return systemIsDark
+        }
     }
 
     @Published public var showAboutDialog: Bool = false
@@ -140,22 +184,30 @@ public final class AppPreferences: ObservableObject {
         self.orangeThresholdMs = savedOrange > 0 ? savedOrange : 100
 
         let savedSize = defaults.float(forKey: Keys.fontSizeSp)
-        self.fontSizeSp = savedSize > 0 ? savedSize : 12.0
+        self.fontSizeSp = savedSize > 0 ? min(max(savedSize, 8.0), 50.0) : 12.0
 
         self.startOnBoot = defaults.bool(forKey: Keys.startOnBoot)
         self.showFloatingOverlay = defaults.bool(forKey: Keys.showFloatingOverlay)
+        self.lockOverlayPosition = defaults.bool(forKey: Keys.lockOverlayPosition)
+        self.blockAppsEnabled = defaults.bool(forKey: Keys.blockAppsEnabled)
 
-        if defaults.object(forKey: Keys.overlayX) == nil {
-            self.overlayX = 1200
+        if let savedApps = defaults.stringArray(forKey: Keys.blockedBundleIds) {
+            self.blockedBundleIds = Set(savedApps)
         } else {
-            self.overlayX = defaults.integer(forKey: Keys.overlayX)
+            self.blockedBundleIds = []
         }
 
-        if defaults.object(forKey: Keys.overlayY) == nil {
-            self.overlayY = 40
-        } else {
-            self.overlayY = defaults.integer(forKey: Keys.overlayY)
-        }
+        let initialX = defaults.object(forKey: Keys.overlayX) == nil ? 1200 : defaults.integer(forKey: Keys.overlayX)
+        let initialY = defaults.object(forKey: Keys.overlayY) == nil ? 40 : defaults.integer(forKey: Keys.overlayY)
+        self.overlayX = initialX
+        self.overlayY = initialY
+
+        self.lastSavedOverlayX = defaults.object(forKey: Keys.lastSavedOverlayX) == nil
+            ? initialX
+            : defaults.integer(forKey: Keys.lastSavedOverlayX)
+        self.lastSavedOverlayY = defaults.object(forKey: Keys.lastSavedOverlayY) == nil
+            ? initialY
+            : defaults.integer(forKey: Keys.lastSavedOverlayY)
 
         let savedInterval = defaults.integer(forKey: Keys.intervalMs)
         self.intervalMs = savedInterval > 0 ? savedInterval : 1000
@@ -166,8 +218,40 @@ public final class AppPreferences: ObservableObject {
             self.isServiceRunning = defaults.bool(forKey: Keys.serviceActive)
         }
 
-        let themeRaw = defaults.string(forKey: Keys.themeMode) ?? "DARK"
-        self.isDarkMode = (themeRaw != "LIGHT")
+        let themeRaw = defaults.string(forKey: Keys.themeMode) ?? ThemeMode.system.rawValue
+        self.themeMode = ThemeMode(rawValue: themeRaw) ?? .system
+        self.systemIsDark = Self.detectMacSystemDarkMode()
+
+        appearanceObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.systemIsDark = Self.detectMacSystemDarkMode()
+            }
+        }
+    }
+
+    private static func detectMacSystemDarkMode() -> Bool {
+        if let style = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") {
+            return style.caseInsensitiveCompare("Dark") == .orderedSame
+        }
+        if let bestMatch = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) {
+            return bestMatch == .darkAqua
+        }
+        return false
+    }
+
+    public func toggleQuickTheme() {
+        themeMode = effectiveIsDarkMode ? .light : .dark
+    }
+
+    public func saveManualOverlayPosition(x: Int, y: Int) {
+        overlayX = x
+        overlayY = y
+        lastSavedOverlayX = x
+        lastSavedOverlayY = y
     }
 
     public func getActiveHost() -> String {
@@ -178,7 +262,7 @@ public final class AppPreferences: ObservableObject {
         }
     }
 
-    public static func cleanHostInput(_ input: String) -> String {
+    nonisolated public static func cleanHostInput(_ input: String) -> String {
         var cleaned = input.trimmingCharacters(in: .whitespacesAndNewlines)
         if cleaned.lowercased().hasPrefix("http://") {
             cleaned = String(cleaned.dropFirst(7))
