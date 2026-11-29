@@ -56,6 +56,11 @@ if [ -f "$SRC_ICON" ] && command -v sips >/dev/null 2>&1 && command -v iconutil 
     rm -rf "$ICONSET_DIR"
 fi
 
+APP_VERSION="1.1-RC3"
+if [ -f "$SCRIPT_DIR/VERSION" ]; then
+    APP_VERSION="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION")"
+fi
+
 # Create Info.plist
 cat > "$CONTENTS_DIR/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -77,9 +82,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1-RC2-Beta</string>
+    <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>5</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
