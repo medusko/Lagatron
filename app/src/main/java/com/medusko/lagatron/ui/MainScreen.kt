@@ -941,7 +941,7 @@ private fun AboutLagatronDialog(
 
                     // 5. FOOTER
                     Text(
-                        text = "Lagatron v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Release Candidate 3 • Built for Android 15 / Pixel • Designed & Engineered by Medusko",
+                        text = "Lagatron v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Production • Built for Android 15 / Pixel • Designed & Engineered by Medusko",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
