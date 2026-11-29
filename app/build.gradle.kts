@@ -30,12 +30,13 @@ val hasValidReleaseSigning = keystorePropertiesFile.exists() &&
 android {
     namespace = "com.medusko.lagatron"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.medusko.lagatron"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
+        versionCode = 11
         versionName = "1.1-RC3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -58,6 +59,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            ndk {
+                debugSymbolLevel = "FULL"
+            }
             signingConfig = if (hasValidReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
@@ -82,6 +86,13 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    packaging {
+        jniLibs {
+            // R8 strips all callers of PathIterator; excluding Google's pre-stripped transitive
+            // libandroidx.graphics.path.so avoids Play Console's missing-native-symbols warning.
+            excludes += "**/libandroidx.graphics.path.so"
+        }
     }
 }
 

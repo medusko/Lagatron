@@ -61,10 +61,16 @@ fi
 
 AAB_SRC="app/build/outputs/bundle/release/app-release.aab"
 AAB_DEST="$AAB_RELEASE_DIR/Lagatron-v${CLEAN_VERSION}-release.aab"
+SYMBOLS_SRC="app/build/outputs/native-debug-symbols/release/native-debug-symbols.zip"
+SYMBOLS_DEST="$AAB_RELEASE_DIR/Lagatron-v${CLEAN_VERSION}-native-debug-symbols.zip"
 if [[ -f "$AAB_SRC" ]]; then
   mkdir -p "$AAB_RELEASE_DIR"
   cp "$AAB_SRC" "$AAB_DEST"
   echo "✅ Archived Play Store AAB to: $AAB_DEST ($(du -h "$AAB_DEST" | cut -f1))"
+  if [[ -f "$SYMBOLS_SRC" ]]; then
+    cp "$SYMBOLS_SRC" "$SYMBOLS_DEST"
+    echo "✅ Archived Native Debug Symbols to: $SYMBOLS_DEST"
+  fi
 else
   echo "❌ Error: Could not locate $AAB_SRC"
   exit 1

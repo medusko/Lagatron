@@ -7,6 +7,7 @@
   ```
   *(Note the trailing space in `Medusko Assets `.)*
 - **Never** commit `.aab` or `.apk` binaries to git, and **never** upload `.aab` bundles to public GitHub Releases. Public GitHub Releases only attach `.apk`, `.dmg`, and `.zip` artifacts.
+- **Always embed & archive native debug symbols**: Keep `ndk { debugSymbolLevel = "FULL" }` enabled in `app/build.gradle.kts` (with Android NDK installed) so every `.aab` automatically embeds `BUNDLE-METADATA/com.android.tools.build.debugsymbols/` and produces zero Play Console symbol warnings.
 - Always increment `versionCode` in `app/build.gradle.kts` before building a new Play Store `.aab`.
 
 ## 2. Branching & Semantic Versioning Policy (Medusko Parity: HotBoi & Keyboardy)
