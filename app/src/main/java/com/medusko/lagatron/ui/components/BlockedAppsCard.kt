@@ -69,6 +69,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.medusko.lagatron.service.ForegroundAppDetector
 import com.medusko.lagatron.service.InstalledAppInfo
 import com.medusko.lagatron.ui.theme.PingOrange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -83,17 +85,34 @@ fun BlockedAppsCard(
 ) {
     val context = LocalContext.current
     var showAppPickerDialog by remember { mutableStateOf(false) }
-    var cachedApps by remember { mutableStateOf<List<InstalledAppInfo>?>(null) }
+    var pickerApps by remember { mutableStateOf<List<InstalledAppInfo>?>(null) }
+    var resolvedLabels by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
-    LaunchedEffect(blockAppsEnabled, showAppPickerDialog) {
-        if ((blockAppsEnabled || showAppPickerDialog) && cachedApps == null) {
-            cachedApps = ForegroundAppDetector.loadLaunchableApps(context)
+    // Decode app icons only when the picker dialog is open; release bitmaps on close
+    LaunchedEffect(showAppPickerDialog) {
+        if (showAppPickerDialog) {
+            pickerApps = ForegroundAppDetector.loadLaunchableApps(context)
+        } else {
+            pickerApps = null
+        }
+    }
+
+    // Resolve lightweight text-only labels for selected chips without decoding app icons
+    LaunchedEffect(blockAppsEnabled, blockedPackages) {
+        if (blockAppsEnabled && blockedPackages.isNotEmpty()) {
+            resolvedLabels = withContext(Dispatchers.IO) {
+                blockedPackages.associateWith { pkg ->
+                    ForegroundAppDetector.resolveAppLabel(context, pkg)
+                }
+            }
+        } else {
+            resolvedLabels = emptyMap()
         }
     }
 
     if (showAppPickerDialog) {
         BlockedAppsPickerDialog(
-            apps = cachedApps,
+            apps = pickerApps,
             blockedPackages = blockedPackages,
             onTogglePackage = { pkg, shouldBlock ->
                 val updated = if (shouldBlock) {
@@ -189,7 +208,7 @@ fun BlockedAppsCard(
                                     )
                                 }
                                 Text(
-                                    text = "Grant Usage Access so Lagatron can detect when one of your blocked apps is open and automatically hide the overlay.",
+                                    text = "Grant Usage Access so Lagatron can detect when one of your blocked apps is open and hide the overlay. Foreground app checks run locally on your device — app-usage data never leaves your device.",
                                     fontSize = 12.sp,
                                     lineHeight = 16.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -259,15 +278,9 @@ fun BlockedAppsCard(
                     }
 
                     if (blockedPackages.isNotEmpty()) {
-                        val labelMap = remember(cachedApps, blockedPackages) {
-                            val byLoaded = cachedApps?.associate { it.packageName to it.appName }.orEmpty()
-                            blockedPackages.associateWith { pkg ->
-                                byLoaded[pkg] ?: ForegroundAppDetector.resolveAppLabel(context, pkg)
-                            }
-                        }
-                        val sortedBlocked = remember(blockedPackages, labelMap) {
+                        val sortedBlocked = remember(blockedPackages, resolvedLabels) {
                             blockedPackages.sortedWith(
-                                compareBy(String.CASE_INSENSITIVE_ORDER) { labelMap[it] ?: it }
+                                compareBy(String.CASE_INSENSITIVE_ORDER) { resolvedLabels[it] ?: it }
                             )
                         }
 
@@ -277,12 +290,13 @@ fun BlockedAppsCard(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             sortedBlocked.forEach { pkg ->
+                                val displayLabel = resolvedLabels[pkg] ?: pkg
                                 InputChip(
                                     selected = true,
                                     onClick = { onBlockedPackagesChanged(blockedPackages - pkg) },
                                     label = {
                                         Text(
-                                            text = labelMap[pkg] ?: pkg,
+                                            text = displayLabel,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
@@ -292,7 +306,7 @@ fun BlockedAppsCard(
                                     trailingIcon = {
                                         Icon(
                                             imageVector = Icons.Default.Close,
-                                            contentDescription = "Unblock ${labelMap[pkg] ?: pkg}",
+                                            contentDescription = "Unblock $displayLabel",
                                             modifier = Modifier.size(14.dp)
                                         )
                                     },

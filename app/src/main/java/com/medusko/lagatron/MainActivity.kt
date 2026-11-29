@@ -158,9 +158,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val serviceRunning by PingHistoryRepository.isRunning.collectAsState()
-            val pingHistory by PingHistoryRepository.history.collectAsState()
-            val latestPing by PingHistoryRepository.latestPing.collectAsState()
-            val pingStats by PingHistoryRepository.stats.collectAsState()
 
             LaunchedEffect(serviceRunning) {
                 isRunning = serviceRunning
@@ -217,9 +214,6 @@ class MainActivity : ComponentActivity() {
                     lastSavedLandscapeY = lastSavedLandscapeY,
                     isDeviceLandscape = isDeviceLandscape,
                     activeHost = prefs.getActiveHost(),
-                    pingHistory = pingHistory,
-                    latestPing = latestPing,
-                    pingStats = pingStats,
                     onToggleTheme = {
                         val next = if (effectiveDark) ThemeMode.LIGHT else ThemeMode.DARK
                         themeMode = next

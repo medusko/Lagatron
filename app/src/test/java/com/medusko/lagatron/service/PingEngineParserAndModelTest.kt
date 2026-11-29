@@ -108,6 +108,56 @@ class PingEngineParserAndModelTest {
     }
 
     @Test
+    fun `parsePingLine rejects synthetic 0ms on remote hosts but allows loopback`() {
+        val remoteZero = PingEngine.parsePingLine(
+            "64 bytes from 8.8.8.8: icmp_seq=0 ttl=255 time=0.000 ms",
+            "8.8.8.8"
+        )
+        assertNotNull(remoteZero)
+        assertFalse(remoteZero!!.isSuccess)
+        assertNull(remoteZero.latencyMs)
+
+        val loopbackZero = PingEngine.parsePingLine(
+            "64 bytes from 127.0.0.1: icmp_seq=0 ttl=64 time=0.000 ms",
+            "127.0.0.1"
+        )
+        assertNotNull(loopbackZero)
+        assertTrue(loopbackZero!!.isSuccess)
+        assertEquals(0f, loopbackZero.latencyMs!!, 0.001f)
+
+        assertNull(
+            PingEngine.parsePingLine(
+                "wrong data byte #16 should be 0x10 but was 0x0",
+                "8.8.8.8"
+            )
+        )
+    }
+
+    @Test
+    fun `evaluateIcmpFallbackTrigger triggers TCP probe after 3 consecutive failures`() {
+        val fail = PingResult(latencyMs = null, isSuccess = false, host = "8.8.8.8")
+        val ok = PingResult(latencyMs = 18.5f, isSuccess = true, host = "8.8.8.8")
+
+        val (c1, p1) = PingEngine.evaluateIcmpFallbackTrigger(fail, 0)
+        assertEquals(1, c1)
+        assertFalse(p1)
+
+        val (c2, p2) = PingEngine.evaluateIcmpFallbackTrigger(fail, c1)
+        assertEquals(2, c2)
+        assertFalse(p2)
+
+        // Recovery resets consecutive failure counter
+        val (cReset, pReset) = PingEngine.evaluateIcmpFallbackTrigger(ok, c2)
+        assertEquals(0, cReset)
+        assertFalse(pReset)
+
+        // Reaching threshold triggers TCP fallback probe
+        val (c3, p3) = PingEngine.evaluateIcmpFallbackTrigger(fail, 2)
+        assertEquals(3, c3)
+        assertTrue(p3)
+    }
+
+    @Test
     fun `PingHistoryRepository computes rolling stats and enforces 50-point ring cap`() {
         PingHistoryRepository.recordPing(PingResult(latencyMs = 10f, isSuccess = true, host = "8.8.8.8"))
         PingHistoryRepository.recordPing(PingResult(latencyMs = 20f, isSuccess = true, host = "8.8.8.8"))

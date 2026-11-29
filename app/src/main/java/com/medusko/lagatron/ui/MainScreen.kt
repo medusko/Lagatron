@@ -49,6 +49,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,10 +74,9 @@ import androidx.compose.ui.window.DialogProperties
 import com.medusko.lagatron.BuildConfig
 import com.medusko.lagatron.LagatronApp
 import com.medusko.lagatron.R
-import com.medusko.lagatron.data.PingPoint
+import com.medusko.lagatron.data.PingHistoryRepository
 import com.medusko.lagatron.model.AppFont
 import com.medusko.lagatron.model.DisplayMode
-import com.medusko.lagatron.model.PingResult
 import com.medusko.lagatron.model.PresetServer
 import com.medusko.lagatron.model.ThemeMode
 import com.medusko.lagatron.ui.components.BlockedAppsCard
@@ -121,9 +121,6 @@ fun MainScreen(
     lastSavedLandscapeY: Int = landscapeY,
     isDeviceLandscape: Boolean,
     activeHost: String,
-    pingHistory: List<PingPoint>,
-    latestPing: PingResult?,
-    pingStats: com.medusko.lagatron.data.PingStats = com.medusko.lagatron.data.PingStats(),
     onToggleTheme: () -> Unit,
     onThemeSelected: (ThemeMode) -> Unit = {},
     onPresetSelected: (PresetServer) -> Unit,
@@ -287,16 +284,13 @@ fun MainScreen(
                 )
             }
 
-            // Real-time Ping Latency Graph (centered stats, RYG line & gradient)
+            // Real-time Ping Latency Graph (isolated recomposition scope)
             item {
-                PingGraphCard(
-                    history = pingHistory,
-                    latestPing = latestPing,
+                LivePingGraphSection(
                     isRunning = isRunning,
                     showMsUnit = showMsUnit,
                     greenThresholdMs = greenThresholdMs,
-                    orangeThresholdMs = orangeThresholdMs,
-                    stats = pingStats
+                    orangeThresholdMs = orangeThresholdMs
                 )
             }
 
@@ -494,6 +488,28 @@ fun MainScreen(
             }
         }
     }
+}
+
+@Composable
+private fun LivePingGraphSection(
+    isRunning: Boolean,
+    showMsUnit: Boolean,
+    greenThresholdMs: Int,
+    orangeThresholdMs: Int
+) {
+    val pingHistory by PingHistoryRepository.history.collectAsState()
+    val latestPing by PingHistoryRepository.latestPing.collectAsState()
+    val pingStats by PingHistoryRepository.stats.collectAsState()
+
+    PingGraphCard(
+        history = pingHistory,
+        latestPing = latestPing,
+        isRunning = isRunning,
+        showMsUnit = showMsUnit,
+        greenThresholdMs = greenThresholdMs,
+        orangeThresholdMs = orangeThresholdMs,
+        stats = pingStats
+    )
 }
 
 @Composable

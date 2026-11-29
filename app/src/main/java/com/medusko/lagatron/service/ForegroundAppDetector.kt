@@ -139,9 +139,9 @@ class ForegroundAppTracker(private val context: Context) {
         currentPackage = null
     }
 
-    fun getForegroundPackage(): String? {
+    fun getForegroundPackage(assumePermissionGranted: Boolean = false): String? {
         val usm = usageStatsManager ?: return null
-        if (!ForegroundAppDetector.hasUsageStatsPermission(context)) {
+        if (!assumePermissionGranted && !ForegroundAppDetector.hasUsageStatsPermission(context)) {
             reset()
             return null
         }
