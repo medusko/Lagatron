@@ -1,6 +1,7 @@
 package com.medusko.lagatron.service
 
 import com.medusko.lagatron.data.PingHistoryRepository
+import com.medusko.lagatron.data.PingPoint
 import com.medusko.lagatron.model.LatencyStatus
 import com.medusko.lagatron.model.PingResult
 import org.junit.Assert.assertEquals
@@ -182,5 +183,22 @@ class PingEngineParserAndModelTest {
         assertEquals(50, PingHistoryRepository.stats.value.sampleCount)
         assertEquals(11f, PingHistoryRepository.stats.value.minMs, 0.001f)
         assertEquals(60f, PingHistoryRepository.stats.value.maxMs, 0.001f)
+    }
+
+    @Test
+    fun `PingHistoryRepository replaceSnapshot syncs cross-process history and stats`() {
+        val latest = PingResult(latencyMs = 22.5f, isSuccess = true, host = "1.1.1.1")
+        val points = listOf(
+            PingPoint(latencyMs = 15f),
+            PingPoint(latencyMs = -2f, isInterruption = true, label = "Started"),
+            PingPoint(latencyMs = 25f)
+        )
+        PingHistoryRepository.replaceSnapshot(running = true, latest = latest, points = points)
+
+        assertTrue(PingHistoryRepository.isRunning.value)
+        assertEquals(latest, PingHistoryRepository.latestPing.value)
+        assertEquals(3, PingHistoryRepository.history.value.size)
+        assertEquals(2, PingHistoryRepository.stats.value.sampleCount)
+        assertEquals(20f, PingHistoryRepository.stats.value.avgMs, 0.001f)
     }
 }

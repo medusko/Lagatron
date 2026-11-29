@@ -113,4 +113,26 @@ object PingHistoryRepository {
             _stats.value = PingStats()
         }
     }
+
+    /**
+     * Replaces the UI-process mirror state from an IPC snapshot sent by the :overlay process.
+     */
+    fun replaceSnapshot(
+        running: Boolean,
+        latest: PingResult?,
+        points: List<PingPoint>
+    ) {
+        synchronized(lock) {
+            _isRunning.value = running
+            _latestPing.value = latest
+            ringBuffer.clear()
+            val startIdx = (points.size - MAX_HISTORY_SIZE).coerceAtLeast(0)
+            for (i in startIdx until points.size) {
+                ringBuffer.addLast(points[i])
+            }
+            val snapshot = ringBuffer.toList()
+            _history.value = snapshot
+            recomputeStats(snapshot)
+        }
+    }
 }

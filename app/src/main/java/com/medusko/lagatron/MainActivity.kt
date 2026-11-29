@@ -1,13 +1,20 @@
 package com.medusko.lagatron
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Message
+import android.os.Messenger
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -49,6 +56,89 @@ class MainActivity : ComponentActivity() {
     private var configPrefsDirty = false
     private var positionPrefsDirty = false
 
+    private var serviceMessenger: Messenger? = null
+    private var isBoundToOverlay = false
+
+    private val uiMessenger = Messenger(
+        Handler(Looper.getMainLooper()) { msg ->
+            when (msg.what) {
+                PingForegroundService.MSG_SNAPSHOT_SYNC -> {
+                    val (running, latest, points) = PingForegroundService.unpackSnapshotMessage(msg.data)
+                    isRunning = running
+                    PingHistoryRepository.replaceSnapshot(running, latest, points)
+                    if (!running && isBoundToOverlay) {
+                        unbindFromOverlayService()
+                    }
+                    true
+                }
+                PingForegroundService.MSG_COORDS_DRAGGED -> {
+                    val isLand = msg.data.getBoolean("is_landscape", false)
+                    val x = msg.data.getInt("x", 0)
+                    val y = msg.data.getInt("y", 0)
+                    prefs.syncDraggedCoordinatesFromOverlay()
+                    if (isLand) {
+                        landscapeX = x
+                        landscapeY = y
+                        lastSavedLandscapeX = x
+                        lastSavedLandscapeY = y
+                    } else {
+                        portraitX = x
+                        portraitY = y
+                        lastSavedPortraitX = x
+                        lastSavedPortraitY = y
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    )
+
+    private val overlayConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+            val messenger = Messenger(service ?: return)
+            serviceMessenger = messenger
+            try {
+                val registerMsg = Message.obtain(null, PingForegroundService.MSG_REGISTER_CLIENT).apply {
+                    replyTo = uiMessenger
+                }
+                messenger.send(registerMsg)
+            } catch (_: Exception) {}
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            serviceMessenger = null
+        }
+    }
+
+    private fun bindToOverlayService() {
+        if (isBoundToOverlay) return
+        try {
+            val intent = Intent(this, PingForegroundService::class.java)
+            // Flags = 0 attaches when the service is started without keeping an idle service alive
+            isBoundToOverlay = bindService(intent, overlayConnection, 0)
+        } catch (_: Exception) {
+            isBoundToOverlay = false
+        }
+    }
+
+    private fun unbindFromOverlayService() {
+        if (!isBoundToOverlay) return
+        try {
+            serviceMessenger?.let { messenger ->
+                val unregisterMsg = Message.obtain(null, PingForegroundService.MSG_UNREGISTER_CLIENT).apply {
+                    replyTo = uiMessenger
+                }
+                messenger.send(unregisterMsg)
+            }
+        } catch (_: Exception) {}
+        try {
+            unbindService(overlayConnection)
+        } catch (_: Exception) {}
+        serviceMessenger = null
+        isBoundToOverlay = false
+    }
+
     private fun flushPendingConfigPrefs() {
         if (!configPrefsDirty) return
         configPrefsDirty = false
@@ -73,19 +163,23 @@ class MainActivity : ComponentActivity() {
             delay(150L)
             flushPendingConfigPrefs()
             if (isRunning) {
-                PingForegroundService.updateConfig(this@MainActivity)
+                PingForegroundService.updateConfig(this@MainActivity, prefs)
             }
         }
     }
 
-    private fun debounceUpdatePosition(x: Int, y: Int, updateServiceOverlay: Boolean) {
+    private fun debounceUpdatePosition(isLandscape: Boolean, x: Int, y: Int, updateServiceOverlay: Boolean) {
         positionPrefsDirty = true
         positionDebounceJob?.cancel()
         positionDebounceJob = lifecycleScope.launch {
             delay(65L)
             flushPendingPositionPrefs()
-            if (updateServiceOverlay && isRunning) {
-                PingForegroundService.updatePosition(this@MainActivity, x, y)
+            if (isRunning) {
+                if (updateServiceOverlay) {
+                    PingForegroundService.updatePosition(this@MainActivity, x, y, isLandscape)
+                } else {
+                    PingForegroundService.updateConfig(this@MainActivity, prefs)
+                }
             }
         }
     }
@@ -145,7 +239,7 @@ class MainActivity : ComponentActivity() {
     ) {
         hasUsageAccessPermission = ForegroundAppDetector.hasUsageStatsPermission(this)
         if (isRunning) {
-            PingForegroundService.updateConfig(this)
+            PingForegroundService.updateConfig(this, prefs)
         }
     }
 
@@ -227,9 +321,9 @@ class MainActivity : ComponentActivity() {
                         customHostDebounceJob?.cancel()
                         selectedPreset = preset
                         prefs.selectedPreset = preset
-                        com.medusko.lagatron.data.PingHistoryRepository.recordInterruption("Target: ${preset.title}")
+                        PingHistoryRepository.recordInterruption("Target: ${preset.title}")
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onCustomHostChanged = { host ->
@@ -239,9 +333,9 @@ class MainActivity : ComponentActivity() {
                         customHostDebounceJob = lifecycleScope.launch {
                             delay(500L)
                             val active = prefs.getActiveHost()
-                            com.medusko.lagatron.data.PingHistoryRepository.recordInterruption("Target: $active")
+                            PingHistoryRepository.recordInterruption("Target: $active")
                             if (isRunning) {
-                                PingForegroundService.updateConfig(this@MainActivity)
+                                PingForegroundService.updateConfig(this@MainActivity, prefs)
                             }
                         }
                     },
@@ -249,42 +343,42 @@ class MainActivity : ComponentActivity() {
                         displayMode = mode
                         prefs.displayMode = mode
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onFontSelected = { font ->
                         selectedFont = font
                         prefs.appFont = font
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onBoldToggled = { bold ->
                         isBold = bold
                         prefs.isBold = bold
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onItalicToggled = { italic ->
                         isItalic = italic
                         prefs.isItalic = italic
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onShadowToggled = { shadow ->
                         hasShadow = shadow
                         prefs.hasTextShadow = shadow
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onShowMsToggled = { showMs ->
                         showMsUnit = showMs
                         prefs.showMsUnit = showMs
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onFontSizeChanged = { size ->
@@ -304,7 +398,7 @@ class MainActivity : ComponentActivity() {
                         lockOverlayPosition = locked
                         prefs.lockOverlayPosition = locked
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onBlockAppsEnabledToggled = { enabled ->
@@ -312,14 +406,14 @@ class MainActivity : ComponentActivity() {
                         prefs.blockAppsEnabled = enabled
                         hasUsageAccessPermission = ForegroundAppDetector.hasUsageStatsPermission(this)
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onBlockedPackagesChanged = { updated ->
                         blockedPackages = updated
                         prefs.blockedPackages = updated
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onRequestUsageAccess = {
@@ -343,7 +437,12 @@ class MainActivity : ComponentActivity() {
                         }
 
                         val currentIsLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-                        debounceUpdatePosition(newX, newY, updateServiceOverlay = (currentIsLandscape == isLandscape))
+                        debounceUpdatePosition(
+                            isLandscape = isLandscape,
+                            x = newX,
+                            y = newY,
+                            updateServiceOverlay = (currentIsLandscape == isLandscape)
+                        )
                     },
                     onSwitchOrientation = { toLandscape ->
                         requestedOrientation = if (toLandscape) {
@@ -358,7 +457,7 @@ class MainActivity : ComponentActivity() {
                         intervalMs = ms
                         prefs.intervalMs = ms
                         if (isRunning) {
-                            PingForegroundService.updateConfig(this)
+                            PingForegroundService.updateConfig(this, prefs)
                         }
                     },
                     onToggleService = {
@@ -378,6 +477,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (PingForegroundService.isServiceAlive(this)) {
+            bindToOverlayService()
+        }
+    }
+
+    override fun onStop() {
+        unbindFromOverlayService()
+        super.onStop()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateOrientationState()
@@ -395,7 +506,7 @@ class MainActivity : ComponentActivity() {
         loadPreferences()
         updateOrientationState()
         if (hasUsageAccessPermission != prevUsageAccess && isRunning) {
-            PingForegroundService.updateConfig(this)
+            PingForegroundService.updateConfig(this, prefs)
         }
     }
 
@@ -404,6 +515,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun loadPreferences() {
+        prefs.syncDraggedCoordinatesFromOverlay()
         selectedPreset = prefs.selectedPreset
         customHost = prefs.customHost
         displayMode = prefs.displayMode
@@ -421,11 +533,17 @@ class MainActivity : ComponentActivity() {
         blockedPackages = prefs.blockedPackages
         hasUsageAccessPermission = ForegroundAppDetector.hasUsageStatsPermission(this)
         intervalMs = prefs.intervalMs
-        val actuallyRunning = PingHistoryRepository.isRunning.value
-        if (prefs.isServiceRunning != actuallyRunning) {
-            prefs.isServiceRunning = actuallyRunning
+
+        val alive = PingForegroundService.isServiceAlive(this)
+        if (prefs.isServiceRunning != alive) {
+            prefs.isServiceRunning = alive
         }
-        isRunning = actuallyRunning
+        isRunning = alive
+        PingHistoryRepository.setServiceRunning(alive)
+        if (alive) {
+            bindToOverlayService()
+        }
+
         portraitX = prefs.overlayX
         portraitY = prefs.overlayY
         landscapeX = prefs.landscapeX
@@ -488,13 +606,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startOverlayService() {
-        PingForegroundService.start(this)
-        isRunning = true
+        flushPendingConfigPrefs()
+        flushPendingPositionPrefs()
         prefs.isServiceRunning = true
+        isRunning = true
         PingHistoryRepository.setServiceRunning(true)
+        PingForegroundService.start(this, prefs)
+        bindToOverlayService()
     }
 
     private fun stopOverlayService() {
+        unbindFromOverlayService()
         PingForegroundService.stop(this)
         isRunning = false
         prefs.isServiceRunning = false

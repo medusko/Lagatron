@@ -20,12 +20,16 @@ import com.medusko.lagatron.data.AppPreferences
 import com.medusko.lagatron.model.AppFont
 import com.medusko.lagatron.model.DisplayMode
 import com.medusko.lagatron.model.LatencyStatus
+import com.medusko.lagatron.model.OverlayConfig
 import com.medusko.lagatron.model.PingResult
 
-class OverlayController(private val context: Context) {
+class OverlayController(
+    private val context: Context,
+    private val configProvider: () -> OverlayConfig,
+    private val onCoordinatesDragged: (isLandscape: Boolean, x: Int, y: Int) -> Unit = { _, _, _ -> }
+) {
 
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-    private val prefs = AppPreferences(context)
 
     @Volatile
     private var overlayView: View? = null
@@ -72,8 +76,9 @@ class OverlayController(private val context: Context) {
             val isLand = (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE)
             val view = overlayView ?: return
             val p = layoutParams ?: return
-            p.x = prefs.getX(isLand)
-            p.y = prefs.getY(isLand)
+            val cfg = configProvider()
+            p.x = cfg.getX(isLand)
+            p.y = cfg.getY(isLand)
             try {
                 windowManager.updateViewLayout(view, p)
             } catch (_: Exception) {}
@@ -86,6 +91,7 @@ class OverlayController(private val context: Context) {
     fun show() {
         if (overlayView != null) return
 
+        val cfg = configProvider()
         val inflater = LayoutInflater.from(context)
         val view = inflater.inflate(R.layout.overlay_ping, null)
         overlayView = view
@@ -95,7 +101,7 @@ class OverlayController(private val context: Context) {
         pingTextView = view.findViewById(R.id.pingText)
 
         val windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        val flags = buildWindowFlags(prefs.lockOverlayPosition)
+        val flags = buildWindowFlags(cfg.lockOverlayPosition)
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -106,8 +112,8 @@ class OverlayController(private val context: Context) {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             val isLand = isLandscape()
-            x = prefs.getX(isLand)
-            y = prefs.getY(isLand)
+            x = cfg.getX(isLand)
+            y = cfg.getY(isLand)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
@@ -121,7 +127,7 @@ class OverlayController(private val context: Context) {
         layoutParams = params
 
         view.setOnTouchListener { _, event ->
-            if (prefs.lockOverlayPosition) return@setOnTouchListener false
+            if (configProvider().lockOverlayPosition) return@setOnTouchListener false
             val p = layoutParams ?: return@setOnTouchListener false
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
@@ -141,8 +147,8 @@ class OverlayController(private val context: Context) {
                 }
                 MotionEvent.ACTION_UP -> {
                     val isLand = isLandscape()
-                    prefs.setCoordinates(isLand, p.x, p.y)
-                    prefs.setLastSavedCoordinates(isLand, p.x, p.y)
+                    AppPreferences.recordDraggedCoordinatesFromOverlay(context, isLand, p.x, p.y)
+                    onCoordinatesDragged(isLand, p.x, p.y)
                     true
                 }
                 else -> false
@@ -152,7 +158,7 @@ class OverlayController(private val context: Context) {
         try {
             windowManager.addView(view, params)
             context.registerComponentCallbacks(componentCallbacks)
-            applyTypographyAndMode(prefs.displayMode, prefs.appFont, force = true)
+            applyTypographyAndMode(cfg.displayMode, cfg.appFont, force = true)
         } catch (_: Exception) {
             overlayView = null
         }
@@ -177,10 +183,11 @@ class OverlayController(private val context: Context) {
         val view = overlayView ?: return
         view.post {
             if (overlayView == null) return@post
-            val bold = prefs.isBold
-            val italic = prefs.isItalic
-            val shadow = prefs.hasTextShadow
-            val size = prefs.fontSizeSp
+            val cfg = configProvider()
+            val bold = cfg.isBold
+            val italic = cfg.isItalic
+            val shadow = cfg.hasTextShadow
+            val size = cfg.fontSizeSp
 
             if (!force &&
                 mode == lastMode &&
@@ -250,11 +257,12 @@ class OverlayController(private val context: Context) {
 
     fun updatePing(result: PingResult, mode: DisplayMode, font: AppFont) {
         val view = overlayView ?: return
+        val cfg = configProvider()
 
         val isMonochrome = (mode == DisplayMode.MONOCHROME_TEXT)
         val currentStatus = result.statusForThresholds(
-            greenThresholdMs = prefs.greenThresholdMs,
-            orangeThresholdMs = prefs.orangeThresholdMs
+            greenThresholdMs = cfg.greenThresholdMs,
+            orangeThresholdMs = cfg.orangeThresholdMs
         )
 
         val statusColorInt = if (!isMonochrome) {
@@ -267,9 +275,8 @@ class OverlayController(private val context: Context) {
             0xFFFFFFFF.toInt()
         }
 
-        val formatted = result.formattedLatency(showMs = prefs.showMsUnit)
+        val formatted = result.formattedLatency(showMs = cfg.showMsUnit)
 
-        // Skip posting a Runnable to the main UI thread if nothing visually changed
         if (mode == lastMode &&
             font == lastFont &&
             statusColorInt == lastStatusColor &&
@@ -314,9 +321,10 @@ class OverlayController(private val context: Context) {
         p.y = y
         try {
             windowManager.updateViewLayout(view, p)
-            prefs.setCoordinates(isLandscape(), x, y)
         } catch (_: Exception) {}
     }
+
+    fun isCurrentlyLandscape(): Boolean = isLandscape()
 
     fun hide() {
         try {

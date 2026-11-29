@@ -2,24 +2,67 @@ package com.medusko.lagatron.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.util.AtomicFile
 import com.medusko.lagatron.model.DisplayMode
 import com.medusko.lagatron.model.PresetServer
+import java.io.File
+import java.util.Properties
 
-class AppPreferences(context: Context) {
+class AppPreferences(private val context: Context) {
+    // Cloud-backed visual & behavior preferences (included in backup_rules.xml)
     private val prefs: SharedPreferences =
         context.getSharedPreferences("lagatron_prefs", Context.MODE_PRIVATE)
-    private val runtimePrefs: SharedPreferences =
+
+    // Device-local private preferences excluded from cloud backup (custom hosts & blocked app list)
+    private val localPrefs: SharedPreferences =
+        context.getSharedPreferences("lagatron_local", Context.MODE_PRIVATE)
+
+    // Legacy single-process runtime prefs (cleaned up on migration)
+    private val legacyRuntimePrefs: SharedPreferences =
         context.getSharedPreferences("lagatron_runtime", Context.MODE_PRIVATE)
 
     init {
-        // Migrate legacy transient runtime flag out of backed-up user preferences
+        migrateLegacyPreferences()
+    }
+
+    private fun migrateLegacyPreferences() {
+        var cleanedBackedUpPrefs = false
+        val prefsEditor = prefs.edit()
+
         if (prefs.contains(KEY_SERVICE_ACTIVE)) {
-            if (!runtimePrefs.contains(KEY_SERVICE_ACTIVE)) {
-                runtimePrefs.edit()
-                    .putBoolean(KEY_SERVICE_ACTIVE, prefs.getBoolean(KEY_SERVICE_ACTIVE, false))
+            prefsEditor.remove(KEY_SERVICE_ACTIVE)
+            cleanedBackedUpPrefs = true
+        }
+        if (legacyRuntimePrefs.contains(KEY_SERVICE_ACTIVE)) {
+            val wasActive = legacyRuntimePrefs.getBoolean(KEY_SERVICE_ACTIVE, false)
+            writeCrossProcessServiceRunning(context, wasActive)
+            legacyRuntimePrefs.edit().remove(KEY_SERVICE_ACTIVE).apply()
+        }
+
+        // V4 privacy migration: move custom_host and blocked_packages out of cloud-backed prefs
+        if (prefs.contains(KEY_CUSTOM_HOST)) {
+            if (!localPrefs.contains(KEY_CUSTOM_HOST)) {
+                localPrefs.edit()
+                    .putString(KEY_CUSTOM_HOST, prefs.getString(KEY_CUSTOM_HOST, "1.1.1.1"))
                     .apply()
             }
-            prefs.edit().remove(KEY_SERVICE_ACTIVE).apply()
+            prefsEditor.remove(KEY_CUSTOM_HOST)
+            cleanedBackedUpPrefs = true
+        }
+
+        if (prefs.contains(KEY_BLOCKED_PACKAGES)) {
+            if (!localPrefs.contains(KEY_BLOCKED_PACKAGES)) {
+                val existingSet = prefs.getStringSet(KEY_BLOCKED_PACKAGES, emptySet()) ?: emptySet()
+                localPrefs.edit()
+                    .putStringSet(KEY_BLOCKED_PACKAGES, HashSet(existingSet))
+                    .apply()
+            }
+            prefsEditor.remove(KEY_BLOCKED_PACKAGES)
+            cleanedBackedUpPrefs = true
+        }
+
+        if (cleanedBackedUpPrefs) {
+            prefsEditor.apply()
         }
     }
 
@@ -35,6 +78,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_SAVED_PORTRAIT_Y = "last_saved_portrait_y"
         private const val KEY_LAST_SAVED_LANDSCAPE_X = "last_saved_landscape_x"
         private const val KEY_LAST_SAVED_LANDSCAPE_Y = "last_saved_landscape_y"
+        private const val KEY_LAST_DRAG_IMPORT_TS = "last_drag_import_ts"
         private const val KEY_INTERVAL_MS = "interval_ms"
         private const val KEY_SERVICE_ACTIVE = "service_active"
         private const val KEY_USE_COLOR_CODING = "use_color_coding"
@@ -51,6 +95,10 @@ class AppPreferences(context: Context) {
         private const val KEY_SHOW_MS_UNIT = "show_ms_unit"
         private const val KEY_GREEN_THRESHOLD_MS = "green_threshold_ms"
         private const val KEY_ORANGE_THRESHOLD_MS = "orange_threshold_ms"
+
+        private const val RUNTIME_STATE_FILE = "overlay_runtime.properties"
+        private const val DRAG_COORDS_FILE = "overlay_drag.properties"
+
         private val SAFE_HOST_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$")
         private val SAFE_IPV6_REGEX = Regex("^[0-9a-fA-F:]{2,45}$")
 
@@ -67,14 +115,12 @@ class AppPreferences(context: Context) {
             }
             cleaned = cleaned.trim()
 
-            // Handle bracketed IPv6 e.g. [2606:4700:4700::1111]:443
             if (cleaned.startsWith("[")) {
                 val closeBracket = cleaned.indexOf(']')
                 if (closeBracket > 1) {
                     cleaned = cleaned.substring(1, closeBracket)
                 }
             } else {
-                // Only strip :port if there is a single colon (IPv4 or hostname with port)
                 val firstColon = cleaned.indexOf(':')
                 val lastColon = cleaned.lastIndexOf(':')
                 if (firstColon != -1 && firstColon == lastColon) {
@@ -94,6 +140,118 @@ class AppPreferences(context: Context) {
             }
             return if (isValid) cleaned else "8.8.8.8"
         }
+
+        /**
+         * Cross-process atomic runtime state writer safe between UI and :overlay processes.
+         */
+        fun writeCrossProcessServiceRunning(context: Context, running: Boolean) {
+            try {
+                val file = AtomicFile(File(context.filesDir, RUNTIME_STATE_FILE))
+                val props = Properties().apply {
+                    setProperty(KEY_SERVICE_ACTIVE, running.toString())
+                }
+                val out = file.startWrite()
+                try {
+                    props.store(out, null)
+                    file.finishWrite(out)
+                } catch (e: Exception) {
+                    file.failWrite(out)
+                }
+            } catch (_: Exception) {}
+        }
+
+        fun readCrossProcessServiceRunning(context: Context): Boolean {
+            return try {
+                val rawFile = File(context.filesDir, RUNTIME_STATE_FILE)
+                if (!rawFile.exists()) return false
+                val file = AtomicFile(rawFile)
+                val props = Properties()
+                file.openRead().use { props.load(it) }
+                props.getProperty(KEY_SERVICE_ACTIVE, "false").toBoolean()
+            } catch (_: Exception) {
+                false
+            }
+        }
+
+        /**
+         * Called by :overlay when the user drags the floating pill directly on screen.
+         */
+        fun recordDraggedCoordinatesFromOverlay(
+            context: Context,
+            isLandscape: Boolean,
+            x: Int,
+            y: Int
+        ) {
+            try {
+                val rawFile = File(context.filesDir, DRAG_COORDS_FILE)
+                val file = AtomicFile(rawFile)
+                val props = Properties()
+                if (rawFile.exists()) {
+                    try {
+                        file.openRead().use { props.load(it) }
+                    } catch (_: Exception) {}
+                }
+                val now = System.currentTimeMillis()
+                if (isLandscape) {
+                    props.setProperty("land_x", x.toString())
+                    props.setProperty("land_y", y.toString())
+                    props.setProperty("land_ts", now.toString())
+                } else {
+                    props.setProperty("port_x", x.toString())
+                    props.setProperty("port_y", y.toString())
+                    props.setProperty("port_ts", now.toString())
+                }
+                val out = file.startWrite()
+                try {
+                    props.store(out, null)
+                    file.finishWrite(out)
+                } catch (_: Exception) {
+                    file.failWrite(out)
+                }
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Imports any coordinates dragged in the :overlay process while MainActivity was paused/closed.
+     */
+    fun syncDraggedCoordinatesFromOverlay() {
+        try {
+            val rawFile = File(context.filesDir, DRAG_COORDS_FILE)
+            if (!rawFile.exists()) return
+            val file = AtomicFile(rawFile)
+            val props = Properties()
+            file.openRead().use { props.load(it) }
+
+            val lastImportedTs = localPrefs.getLong(KEY_LAST_DRAG_IMPORT_TS, 0L)
+            val portTs = props.getProperty("port_ts")?.toLongOrNull() ?: 0L
+            val landTs = props.getProperty("land_ts")?.toLongOrNull() ?: 0L
+            var maxTs = lastImportedTs
+
+            if (portTs > lastImportedTs) {
+                val px = props.getProperty("port_x")?.toIntOrNull()
+                val py = props.getProperty("port_y")?.toIntOrNull()
+                if (px != null && py != null) {
+                    setCoordinates(false, px, py, markManualEditTimestamp = false)
+                    setLastSavedCoordinates(false, px, py)
+                }
+                if (portTs > maxTs) maxTs = portTs
+            }
+
+            if (landTs > lastImportedTs) {
+                val lx = props.getProperty("land_x")?.toIntOrNull()
+                val ly = props.getProperty("land_y")?.toIntOrNull()
+                if (lx != null && ly != null) {
+                    setCoordinates(true, lx, ly, markManualEditTimestamp = false)
+                    setLastSavedCoordinates(true, lx, ly)
+                }
+                if (landTs > maxTs) maxTs = landTs
+            }
+
+            if (maxTs > lastImportedTs) {
+                localPrefs.edit().putLong(KEY_LAST_DRAG_IMPORT_TS, maxTs).apply()
+            }
+        } catch (_: Exception) {}
     }
 
     var showMsUnit: Boolean
@@ -121,8 +279,8 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_BLOCK_APPS_ENABLED, value).apply()
 
     var blockedPackages: Set<String>
-        get() = prefs.getStringSet(KEY_BLOCKED_PACKAGES, emptySet())?.toSet() ?: emptySet()
-        set(value) = prefs.edit().putStringSet(KEY_BLOCKED_PACKAGES, HashSet(value)).apply()
+        get() = localPrefs.getStringSet(KEY_BLOCKED_PACKAGES, emptySet())?.toSet() ?: emptySet()
+        set(value) = localPrefs.edit().putStringSet(KEY_BLOCKED_PACKAGES, HashSet(value)).apply()
 
     var hasTextShadow: Boolean
         get() = prefs.getBoolean(KEY_TEXT_SHADOW, false)
@@ -181,15 +339,15 @@ class AppPreferences(context: Context) {
             val name = prefs.getString(KEY_PRESET_SERVER, PresetServer.GOOGLE.name)
             return try {
                 PresetServer.valueOf(name ?: PresetServer.GOOGLE.name)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 PresetServer.GOOGLE
             }
         }
         set(value) = prefs.edit().putString(KEY_PRESET_SERVER, value.name).apply()
 
     var customHost: String
-        get() = prefs.getString(KEY_CUSTOM_HOST, "1.1.1.1").orEmpty()
-        set(value) = prefs.edit().putString(KEY_CUSTOM_HOST, value).apply()
+        get() = localPrefs.getString(KEY_CUSTOM_HOST, "1.1.1.1").orEmpty()
+        set(value) = localPrefs.edit().putString(KEY_CUSTOM_HOST, value).apply()
 
     fun getActiveHost(): String {
         return if (selectedPreset == PresetServer.CUSTOM) {
@@ -204,7 +362,7 @@ class AppPreferences(context: Context) {
             val name = prefs.getString(KEY_DISPLAY_MODE, DisplayMode.BOTH.name)
             return try {
                 DisplayMode.valueOf(name ?: DisplayMode.BOTH.name)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 DisplayMode.BOTH
             }
         }
@@ -259,7 +417,7 @@ class AppPreferences(context: Context) {
         }
     }
 
-    fun setCoordinates(isLandscape: Boolean, x: Int, y: Int) {
+    fun setCoordinates(isLandscape: Boolean, x: Int, y: Int, markManualEditTimestamp: Boolean = true) {
         if (isLandscape) {
             prefs.edit()
                 .putInt(KEY_OVERLAY_LANDSCAPE_X, x)
@@ -271,6 +429,9 @@ class AppPreferences(context: Context) {
                 .putInt(KEY_OVERLAY_Y, y)
                 .apply()
         }
+        if (markManualEditTimestamp) {
+            localPrefs.edit().putLong(KEY_LAST_DRAG_IMPORT_TS, System.currentTimeMillis()).apply()
+        }
     }
 
     var intervalMs: Long
@@ -278,8 +439,8 @@ class AppPreferences(context: Context) {
         set(value) = prefs.edit().putLong(KEY_INTERVAL_MS, value).apply()
 
     var isServiceRunning: Boolean
-        get() = runtimePrefs.getBoolean(KEY_SERVICE_ACTIVE, false)
-        set(value) = runtimePrefs.edit().putBoolean(KEY_SERVICE_ACTIVE, value).apply()
+        get() = readCrossProcessServiceRunning(context)
+        set(value) = writeCrossProcessServiceRunning(context, value)
 
     private fun cleanHostInput(input: String): String = sanitizeHost(input)
 }
