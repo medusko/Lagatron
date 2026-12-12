@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.1.0] - 2026-12-11
+
+### 🚀 Production Release Highlights (Out of Beta)
+- **First Stable Production Release**:
+  - Graduates from closed beta testing into production across **Android** (`v1.1.0`, Build 12, API 26-36) and **macOS** (`v1.1.0`, Build 6, macOS 13.0+).
+- **Full Cross-Platform Parity (Android & macOS)**:
+  - **Per-App Overlay / Floating HUD Blocklist**: Searchable app picker to automatically hide the HUD and pause probing while using selected apps (e.g., streaming video or full-screen games).
+  - **Touch / Click-Through Position Lock**: Toggle overlay lock (`FLAG_NOT_TOUCHABLE` on Android, `ignoresMouseEvents` on macOS) so touches and clicks pass straight through during games and full-screen workflows.
+  - **Appearance, Precision & Controls**: 3-way Theme Mode (System Default, Dark, Light), 8-50 sp font scaling, editable coordinates with hold-to-repeat D-pad nudging, Last Saved placement restore, and 1-tap Refresh Ping Now.
+- **Resilient Streaming Engine & Power Efficiency**:
+  - Long-lived ICMP streaming with packet-loss detection, automatic 3-strike ICMP-to-TCP fallback switchover (`53`/`443`/`80`) with periodic native re-probing, network offline pause/resume, screen-off / display-sleep suspension, and Battery Saver / Low Power Mode interval stretching (`>= 5.0s`).
+- **Lean Android `:overlay` Process & Play Store Readiness**:
+  - Isolated `:overlay` foreground service cutting persistent background RAM footprint by 82% (`24.5 MB PSS`), device-local unbacked storage for custom hosts and blocked packages, R8 minification, and Play-compliant metadata.
+
+#### Downloads:
+- 📱 **Android APK**: `Lagatron-v1.1.0.apk`
+- 🍎 **macOS DMG**: `Lagatron-macOS-v1.1.0.dmg`
+- 🍏 **macOS ZIP**: `Lagatron-macOS-v1.1.0.zip`
+
+---
+
 ## [v1.1-RC3] - 2026-11-28
 
 ### 🌟 Release Candidate 3 Highlights

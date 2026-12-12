@@ -4,20 +4,13 @@ Lagatron is an ultra-lightweight, real-time network latency monitor for **Androi
 
 ---
 
-## 🧪 Google Play Closed Testing (Join the Android Beta)
+## 🟢 Production Release (v1.1.0 Stable)
 
-> [!NOTE]
-> Closed testing will begin **later this week** once Google finishes reviewing the initial track release.
+Lagatron has graduated from closed beta testing and is now in stable **v1.1.0 Production** across **Android** and **macOS** with full feature, telemetry engine, and battery optimization parity.
 
-- **Google Group:** https://groups.google.com/g/medusko-app-testers
-- **Web Link (Join test):** https://play.google.com/apps/testing/com.medusko.lagatron
-- **Android Link (Download):** https://play.google.com/store/apps/details?id=com.medusko.lagatron
-
-### Instructions:
-1. Join the **Medusko App Testers** Google Group above using your Google account.
-2. Click the Web link to opt-in ("Become a tester").
-3. Download **Lagatron** from the Android Play Store link.
-4. Keep the app installed for 14 days. Drop a screenshot below and I will test your app in return!
+- **Google Play Store (Android):** https://play.google.com/store/apps/details?id=com.medusko.lagatron
+- **Direct Releases (Android APK & macOS DMG/ZIP):** https://github.com/medusko/Lagatron/releases/tag/v1.1.0
+- **Homebrew Cask (macOS):** `brew install --cask medusko/tap/lagatron`
 
 ---
 
@@ -45,9 +38,9 @@ Grab the latest pre-built binaries from the **[GitHub Releases page](https://git
 
 | Platform | Download | Requirements | Size |
 | :--- | :--- | :--- | :--- |
-| 📱 **Android** | [`Lagatron-v1.1-RC3.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC3/Lagatron-v1.1-RC3.apk) | Android 8.0+ (API 26 – Android 16+) | **3.2 MB** |
-| 🍎 **macOS (DMG)** | [`Lagatron-macOS-v1.1-RC3.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC3/Lagatron-macOS-v1.1-RC3.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.0 MB** |
-| 🍎 **macOS (ZIP)** | [`Lagatron-macOS-v1.1-RC3.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1-RC3/Lagatron-macOS-v1.1-RC3.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **1.9 MB** |
+| 📱 **Android** | [`Lagatron-v1.1.0.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1.0/Lagatron-v1.1.0.apk) | Android 8.0+ (API 26 – Android 16+) | **3.1 MB** |
+| 🍎 **macOS (DMG)** | [`Lagatron-macOS-v1.1.0.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1.0/Lagatron-macOS-v1.1.0.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.5 MB** |
+| 🍎 **macOS (ZIP)** | [`Lagatron-macOS-v1.1.0.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1.0/Lagatron-macOS-v1.1.0.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **2.1 MB** |
 
 ---
 
@@ -104,7 +97,7 @@ brew install --cask medusko/tap/lagatron
 ```
 
 #### Option 2: Pre-built DMG / ZIP
-Download `Lagatron-macOS-v1.1-RC1.1.dmg` from [GitHub Releases](https://github.com/medusko/Lagatron/releases), mount the DMG, and drag `Lagatron.app` into `/Applications`.
+Download `Lagatron-macOS-v1.1.0.dmg` from [GitHub Releases](https://github.com/medusko/Lagatron/releases), mount the DMG, and drag `Lagatron.app` into `/Applications`.
 
 #### Option 3: Build from Source
 ```bash

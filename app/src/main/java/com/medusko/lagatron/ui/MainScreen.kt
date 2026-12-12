@@ -772,37 +772,37 @@ private fun AboutLagatronDialog(
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = "• Release Candidate 3: Per-app overlay blocklist (auto-hide in Netflix & chosen apps)",
+                                    text = "• v1.1.0 Production: Per-app overlay blocklist & touch pass-through lock",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Configurable Ping Frequency slider (0.5s to 60.0s, default 1.0s)",
+                                    text = "• Lean :overlay service process cutting background RAM by 82% (24.5 MB PSS)",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Precision 5px overlay nudging with continuous hold-to-move",
+                                    text = "• Automatic ICMP-to-TCP fallback, offline pause & Battery Saver gating",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Haptic feedback integration on position arrow controls",
+                                    text = "• System, Dark, and Light themes with 9sp to 50sp font scaling",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Cross-platform information parity with Keyboardy & HotBoi",
+                                    text = "• Configurable Ping Frequency slider (0.5s to 60.0s) & 5px hold-to-nudge",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Sub-millisecond ping regex parsing with reduced memory allocations",
+                                    text = "• Full Android & macOS v1.1.0 feature, telemetry, and battery parity",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
