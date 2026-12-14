@@ -4,13 +4,23 @@ Lagatron is an ultra-lightweight, real-time network latency monitor for **Androi
 
 ---
 
-## 🟢 Production Release (v1.1.0 Stable)
+## 🧪 Google Play Closed Testing (Join the Android Beta)
 
-Lagatron has graduated from closed beta testing and is now in stable **v1.1.0 Production** across **Android** and **macOS** with full feature, telemetry engine, and battery optimization parity.
+> [!NOTE]
+> **v1.1.0** is now live for **macOS** and direct **GitHub Releases**, while the **Google Play** Android track is running a **14-day Closed Testing** window prior to public Play Store rollout. Join below to get `v1.1.0` via Google Play!
 
-- **Google Play Store (Android):** https://play.google.com/store/apps/details?id=com.medusko.lagatron
+- **Google Group (Required First):** https://groups.google.com/g/medusko-app-testers
+- **Web Opt-In Link (Become a tester):** https://play.google.com/apps/testing/com.medusko.lagatron
+- **Android Play Store Link (Download / Update):** https://play.google.com/store/apps/details?id=com.medusko.lagatron
 - **Direct Releases (Android APK & macOS DMG/ZIP):** https://github.com/medusko/Lagatron/releases/tag/v1.1.0
 - **Homebrew Cask (macOS):** `brew install --cask medusko/tap/lagatron`
+
+### Tester Instructions (14-Day Window):
+1. Join the **Medusko App Testers** Google Group above using your Google Play account.
+2. Open the **Web Opt-In Link** and click **"Become a tester"**.
+3. Install or update to **Lagatron v1.1.0** from the **Android Play Store Link** and keep it installed for at least **14 days**.
+4. Open the app across multiple days to try core features: start the floating ping HUD, switch DNS presets or enter a custom host, toggle **Lock Overlay Position**, **Theme Mode**, and **Display Mode**, and test **Block Overlay in Apps**.
+5. Leave **private beta feedback** on the Google Play listing sharing how it performs on your device. Drop a screenshot in the group and I will test your app in return!
 
 ---
 
