@@ -7,18 +7,18 @@ Lagatron is an ultra-lightweight, real-time network latency monitor for **Androi
 ## 🧪 Google Play Closed Testing (Join the Android Beta)
 
 > [!NOTE]
-> **v1.1.0** is now live for **macOS** and direct **GitHub Releases**, while the **Google Play** Android track is running a **14-day Closed Testing** window prior to public Play Store rollout. Join below to get `v1.1.0` via Google Play!
+> **v1.1.1** is now live for **macOS** and direct **GitHub Releases**, while the **Google Play** Android track is running a **14-day Closed Testing** window prior to public Play Store rollout. Join below to get `v1.1.1` via Google Play!
 
 - **Google Group (Required First):** https://groups.google.com/g/medusko-app-testers
 - **Web Opt-In Link (Become a tester):** https://play.google.com/apps/testing/com.medusko.lagatron
 - **Android Play Store Link (Download / Update):** https://play.google.com/store/apps/details?id=com.medusko.lagatron
-- **Direct Releases (Android APK & macOS DMG/ZIP):** https://github.com/medusko/Lagatron/releases/tag/v1.1.0
+- **Direct Releases (Android APK & macOS DMG/ZIP):** https://github.com/medusko/Lagatron/releases/tag/v1.1.1
 - **Homebrew Cask (macOS):** `brew install --cask medusko/tap/lagatron`
 
 ### Tester Instructions (14-Day Window):
 1. Join the **Medusko App Testers** Google Group above using your Google Play account.
 2. Open the **Web Opt-In Link** and click **"Become a tester"**.
-3. Install or update to **Lagatron v1.1.0** from the **Android Play Store Link** and keep it installed for at least **14 days**.
+3. Install or update to **Lagatron v1.1.1** from the **Android Play Store Link** and keep it installed for at least **14 days**.
 4. Open the app across multiple days to try core features: start the floating ping HUD, switch DNS presets or enter a custom host, toggle **Lock Overlay Position**, **Theme Mode**, and **Display Mode**, and test **Block Overlay in Apps**.
 5. Leave **private beta feedback** on the Google Play listing sharing how it performs on your device. Drop a screenshot in the group and I will test your app in return!
 
@@ -48,9 +48,9 @@ Grab the latest pre-built binaries from the **[GitHub Releases page](https://git
 
 | Platform | Download | Requirements | Size |
 | :--- | :--- | :--- | :--- |
-| 📱 **Android** | [`Lagatron-v1.1.0.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1.0/Lagatron-v1.1.0.apk) | Android 8.0+ (API 26 – Android 16+) | **3.1 MB** |
-| 🍎 **macOS (DMG)** | [`Lagatron-macOS-v1.1.0.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1.0/Lagatron-macOS-v1.1.0.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.5 MB** |
-| 🍎 **macOS (ZIP)** | [`Lagatron-macOS-v1.1.0.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1.0/Lagatron-macOS-v1.1.0.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **2.1 MB** |
+| 📱 **Android** | [`Lagatron-v1.1.1.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1.1/Lagatron-v1.1.1.apk) | Android 8.0+ (API 26 – Android 16+) | **3.1 MB** |
+| 🍎 **macOS (DMG)** | [`Lagatron-macOS-v1.1.1.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1.1/Lagatron-macOS-v1.1.1.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.5 MB** |
+| 🍎 **macOS (ZIP)** | [`Lagatron-macOS-v1.1.1.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1.1/Lagatron-macOS-v1.1.1.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **2.1 MB** |
 
 ---
 
@@ -107,7 +107,7 @@ brew install --cask medusko/tap/lagatron
 ```
 
 #### Option 2: Pre-built DMG / ZIP
-Download `Lagatron-macOS-v1.1.0.dmg` from [GitHub Releases](https://github.com/medusko/Lagatron/releases), mount the DMG, and drag `Lagatron.app` into `/Applications`.
+Download `Lagatron-macOS-v1.1.1.dmg` from [GitHub Releases](https://github.com/medusko/Lagatron/releases), mount the DMG, and drag `Lagatron.app` into `/Applications`.
 
 #### Option 3: Build from Source
 ```bash

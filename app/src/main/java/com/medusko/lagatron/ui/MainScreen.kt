@@ -772,7 +772,7 @@ private fun AboutLagatronDialog(
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = "• v1.1.0 Production: Per-app overlay blocklist & touch pass-through lock",
+                                    text = "• v1.1.1: Per-app overlay blocklist & touch pass-through lock",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -802,7 +802,7 @@ private fun AboutLagatronDialog(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Full Android & macOS v1.1.0 feature, telemetry, and battery parity",
+                                    text = "• Full Android & macOS v1.1.1 feature, telemetry, and battery parity",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface

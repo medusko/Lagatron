@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.1.1] - 2026-12-13
+
+### 🔄 Closed Testing & Release Maintenance
+- **Google Play Closed Testing Refresh (Android Build 13 / macOS Build 7)**:
+  - Incremented Android `versionCode` to `13` (`versionName = "1.1.1"`) and macOS `CFBundleVersion` to `7` (`1.1.1`) for the Google Play closed-testing refresh and cross-platform release sync.
+  - Updated in-app About / What's New version labeling and GitHub documentation for active closed-beta opt-ins alongside direct `v1.1.1` binary downloads.
+
+#### Downloads:
+- 📱 **Android APK**: `Lagatron-v1.1.1.apk`
+- 🍎 **macOS DMG**: `Lagatron-macOS-v1.1.1.dmg`
+- 🍏 **macOS ZIP**: `Lagatron-macOS-v1.1.1.zip`
+
+---
+
 ## [v1.1.0] - 2026-12-11
 
 ### 🚀 Production Release Highlights (Out of Beta)

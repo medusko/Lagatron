@@ -68,14 +68,14 @@ public struct MainScreen: View {
         if let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !ver.isEmpty {
             return ver.hasPrefix("v") ? ver : "v\(ver)"
         }
-        return "v1.1.0"
+        return "v1.1.1"
     }
 
     private var appBuildString: String {
         if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
             return build
         }
-        return "6"
+        return "7"
     }
 
     public var body: some View {
@@ -1667,7 +1667,7 @@ public struct MainScreen: View {
                             Text("Lagatron for macOS \(appVersionString)")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundColor(theme.onSurface)
-                            Text("Full Android v1.1.0 Feature & Battery Parity")
+                            Text("Full Android v1.1.1 Feature & Battery Parity")
                                 .font(.system(size: 10.5))
                                 .foregroundColor(theme.onSurfaceVariant)
                         }

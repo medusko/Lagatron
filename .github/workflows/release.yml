@@ -68,7 +68,7 @@ jobs:
 
       - name: Rename APK
         run: |
-          VERSION="${GITHUB_REF_NAME:-v1.1.0}"
+          VERSION="${GITHUB_REF_NAME:-v1.1.1}"
           cp app/build/outputs/apk/release/app-release.apk "Lagatron-${VERSION}.apk"
 
       - name: Upload Android Artifact
@@ -90,7 +90,7 @@ jobs:
 
       - name: Package macOS ZIP & DMG
         run: |
-          VERSION="${GITHUB_REF_NAME:-v1.1.0}"
+          VERSION="${GITHUB_REF_NAME:-v1.1.1}"
           ditto -c -k --sequesterRsrc --keepParent macos/build/Lagatron.app "Lagatron-macOS-${VERSION}.zip"
           hdiutil create -volname "Lagatron" -srcfolder macos/build/Lagatron.app -ov -format UDZO "Lagatron-macOS-${VERSION}.dmg"
 
@@ -116,7 +116,7 @@ jobs:
 
       - name: Generate Release Notes
         run: |
-          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0' }}"
+          TAG="${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.1' }}"
           if [[ -f "CHANGELOG.md" ]] && grep -q "## \[$TAG\]" CHANGELOG.md; then
             awk "/## \[$TAG\]/{flag=1; next} /## \[/{flag=0} flag" CHANGELOG.md > release_notes.md
           else
@@ -131,8 +131,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: Lagatron ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0' }} (Android & macOS)
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.0' }}
+          name: Lagatron ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.1' }} (Android & macOS)
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'v1.1.1' }}
           prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             Lagatron-*.apk
