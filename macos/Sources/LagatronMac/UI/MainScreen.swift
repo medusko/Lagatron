@@ -53,13 +53,13 @@ public struct MainScreen: View {
     public init() {}
 
     private var theme: ThemePalette {
-        ThemePalette(isDark: prefs.effectiveIsDarkMode)
+        ThemePalette(isDark: prefs.effectiveIsDarkMode, isOled: prefs.effectiveIsOledMode)
     }
 
     private var preferredScheme: ColorScheme? {
         switch prefs.themeMode {
         case .system: return nil
-        case .dark: return .dark
+        case .dark, .oled: return .dark
         case .light: return .light
         }
     }
@@ -68,14 +68,14 @@ public struct MainScreen: View {
         if let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, !ver.isEmpty {
             return ver.hasPrefix("v") ? ver : "v\(ver)"
         }
-        return "v1.1.1"
+        return "v1.2.0"
     }
 
     private var appBuildString: String {
         if let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String, !build.isEmpty {
             return build
         }
-        return "7"
+        return "8"
     }
 
     public var body: some View {
@@ -203,12 +203,12 @@ public struct MainScreen: View {
             Button {
                 prefs.toggleQuickTheme()
             } label: {
-                Image(systemName: prefs.effectiveIsDarkMode ? "sun.max.fill" : "moon.fill")
+                Image(systemName: prefs.nextQuickThemeMode.iconName)
                     .font(.system(size: 16))
                     .foregroundColor(theme.primary)
             }
             .buttonStyle(.plain)
-            .help("Quick Toggle Light/Dark Theme (\(prefs.themeMode.title))")
+            .help("Switch to \(prefs.nextQuickThemeMode.title) (Current: \(prefs.themeMode.title))")
 
             Button {
                 NSApp.terminate(nil)
@@ -1385,7 +1385,7 @@ public struct MainScreen: View {
         }
     }
 
-    // MARK: - 3-Way Theme Mode Selector Card
+    // MARK: - 4-Way Theme Mode Selector Card
     private var themeModeSelectorCard: some View {
         CardContainer(theme: theme) {
             VStack(alignment: .leading, spacing: 10) {
@@ -1393,7 +1393,7 @@ public struct MainScreen: View {
                     Text("Appearance & Theme")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(theme.onSurface)
-                    Text("Follow macOS appearance automatically or lock Dark / Light palette")
+                    Text("Follow macOS appearance automatically or lock Dark, Dark OLED, or Light palette")
                         .font(.system(size: 12))
                         .foregroundColor(theme.onSurfaceVariant)
                 }
@@ -1408,7 +1408,7 @@ public struct MainScreen: View {
                                 Image(systemName: mode.iconName)
                                     .font(.system(size: 14, weight: .bold))
                                     .foregroundColor(isSelected ? .white : theme.primary)
-                                Text(mode == .system ? "System" : (mode == .dark ? "Dark" : "Light"))
+                                Text(mode.shortLabel)
                                     .font(.system(size: 12, weight: isSelected ? .bold : .semibold))
                                     .foregroundColor(isSelected ? .white : theme.onSurface)
                             }
@@ -1667,7 +1667,7 @@ public struct MainScreen: View {
                             Text("Lagatron for macOS \(appVersionString)")
                                 .font(.system(size: 12.5, weight: .bold))
                                 .foregroundColor(theme.onSurface)
-                            Text("Full Android v1.1.1 Feature & Battery Parity")
+                            Text("Full Android v1.2.0 Feature & Battery Parity")
                                 .font(.system(size: 10.5))
                                 .foregroundColor(theme.onSurfaceVariant)
                         }
@@ -1687,6 +1687,10 @@ public struct MainScreen: View {
 
                     VStack(alignment: .leading, spacing: 8) {
                         whatsNewRow(
+                            title: "New Dark OLED Pure Black Theme",
+                            detail: "Added a 4th Dark OLED theme mode featuring pure #000000 black backgrounds and cards alongside System, Dark, and Light palettes."
+                        )
+                        whatsNewRow(
                             title: "Per-App Floating HUD Auto-Hide",
                             detail: "Choose installed macOS apps (video players, meetings, or games) to automatically hide the Floating HUD when focused."
                         )
@@ -1695,16 +1699,12 @@ public struct MainScreen: View {
                             detail: "Lock the Floating HUD for 100% mouse click-through, edit exact X/Y coordinates, hold D-pad buttons to repeat, or restore Last Saved placement."
                         )
                         whatsNewRow(
-                            title: "3-Way Appearance & 8–50 sp Scaling",
-                            detail: "Follow macOS System Default appearance automatically or lock Dark/Light themes, and scale Floating HUD typography up to 50 sp."
+                            title: "4-Way Appearance & 8 to 50 sp Scaling",
+                            detail: "Follow macOS System Default appearance automatically or lock Dark, Dark OLED, or Light themes, and scale Floating HUD typography up to 50 sp."
                         )
                         whatsNewRow(
-                            title: "Automatic ICMP → TCP Switchover",
-                            detail: "Seamlessly switches to non-blocking TCP probes after 3 blocked ICMP attempts and periodically re-probes native ICMP."
-                        )
-                        whatsNewRow(
-                            title: "NWPathMonitor, Display Sleep & Low Power Mode",
-                            detail: "Event-driven offline pause/resume, display-sleep suspension, and automatic 5.0s floor under macOS Low Power Mode."
+                            title: "Automatic ICMP to TCP Switchover & Power Gating",
+                            detail: "Seamlessly switches to non-blocking TCP probes after 3 blocked ICMP attempts with event-driven offline pause, display-sleep suspension, and Low Power Mode gating."
                         )
                     }
                 }

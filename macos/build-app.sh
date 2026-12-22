@@ -56,7 +56,7 @@ if [ -f "$SRC_ICON" ] && command -v sips >/dev/null 2>&1 && command -v iconutil 
     rm -rf "$ICONSET_DIR"
 fi
 
-APP_VERSION="1.1.1"
+APP_VERSION="1.2.0"
 if [ -f "$SCRIPT_DIR/VERSION" ]; then
     APP_VERSION="$(tr -d '[:space:]' < "$SCRIPT_DIR/VERSION")"
 fi
@@ -84,7 +84,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundleShortVersionString</key>
     <string>${APP_VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>7</string>
+    <string>8</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>

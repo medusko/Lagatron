@@ -4,6 +4,7 @@ import com.medusko.lagatron.data.PingHistoryRepository
 import com.medusko.lagatron.data.PingPoint
 import com.medusko.lagatron.model.LatencyStatus
 import com.medusko.lagatron.model.PingResult
+import com.medusko.lagatron.model.ThemeMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -200,5 +201,21 @@ class PingEngineParserAndModelTest {
         assertEquals(3, PingHistoryRepository.history.value.size)
         assertEquals(2, PingHistoryRepository.stats.value.sampleCount)
         assertEquals(20f, PingHistoryRepository.stats.value.avgMs, 0.001f)
+    }
+
+    @Test
+    fun `ThemeMode includes Dark OLED and cycles quick toggle cleanly`() {
+        assertEquals(
+            listOf(ThemeMode.SYSTEM, ThemeMode.DARK, ThemeMode.OLED, ThemeMode.LIGHT),
+            ThemeMode.entries
+        )
+        assertEquals("Dark OLED", ThemeMode.OLED.title)
+        assertEquals(ThemeMode.OLED, ThemeMode.valueOf("OLED"))
+
+        assertEquals(ThemeMode.OLED, ThemeMode.DARK.nextQuickToggle(systemInDark = true))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.OLED.nextQuickToggle(systemInDark = true))
+        assertEquals(ThemeMode.DARK, ThemeMode.LIGHT.nextQuickToggle(systemInDark = false))
+        assertEquals(ThemeMode.OLED, ThemeMode.SYSTEM.nextQuickToggle(systemInDark = true))
+        assertEquals(ThemeMode.DARK, ThemeMode.SYSTEM.nextQuickToggle(systemInDark = false))
     }
 }

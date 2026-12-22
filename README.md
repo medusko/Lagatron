@@ -1,11 +1,11 @@
 # Lagatron
 
-**Lagatron** is an ultra-lightweight, real-time network latency monitor for **Android** and **macOS** that displays live ping telemetry directly in your **status bar / menu bar** or as an always-on-top **draggable floating HUD overlay**, built with the Medusko Dark Obsidian and Warm Linen design system shared by [Keyboardy](https://github.com/medusko/Keyboardy), [HotBoi](https://github.com/medusko/HotBoi), and [Hallstat](https://github.com/medusko/Hallstat).
+**Lagatron** is an ultra-lightweight, real-time network latency monitor for **Android** and **macOS** that displays live ping telemetry directly in your **status bar / menu bar** or as an always-on-top **draggable floating HUD overlay**, built with the Medusko Pure Black OLED, Dark Obsidian, and Warm Linen design system shared by [Keyboardy](https://github.com/medusko/Keyboardy), [HotBoi](https://github.com/medusko/HotBoi), and [Hallstat](https://github.com/medusko/Hallstat).
 
 ## Live Links
 
 - **Releases:** [github.com/medusko/Lagatron/releases](https://github.com/medusko/Lagatron/releases)
-- **Latest Release (`v1.1.1`):** [github.com/medusko/Lagatron/releases/tag/v1.1.1](https://github.com/medusko/Lagatron/releases/tag/v1.1.1)
+- **Latest Release (`v1.2.0`):** [github.com/medusko/Lagatron/releases/tag/v1.2.0](https://github.com/medusko/Lagatron/releases/tag/v1.2.0)
 - **Homebrew Cask (macOS):** `brew install --cask medusko/tap/lagatron`
 - **Changelog:** [CHANGELOG.md](CHANGELOG.md)
 - **Privacy Policy:** [medusko.github.io/privacy/#lagatron](https://medusko.github.io/privacy/#lagatron)
@@ -19,7 +19,7 @@
 ## Google Play Closed Testing (Join the Android Beta)
 
 > [!NOTE]
-> **v1.1.1** is now live for **macOS** and direct **GitHub Releases**, while the **Google Play** Android track is running a **14-day Closed Testing** window prior to public Play Store rollout. Join below to get `v1.1.1` via Google Play.
+> **v1.2.0** is now live for **macOS** and direct **GitHub Releases**, while the **Google Play** Android track is running a **14-day Closed Testing** window prior to public Play Store rollout. Join below to get `v1.2.0` via Google Play.
 
 - **Google Group (Required First):** https://groups.google.com/g/medusko-app-testers
 - **Web Opt-In Link (Become a tester):** https://play.google.com/apps/testing/com.medusko.lagatron
@@ -29,7 +29,7 @@
 
 1. Join the **Medusko App Testers** Google Group above using your Google Play account.
 2. Open the **Web Opt-In Link** and click **"Become a tester"**.
-3. Install or update to **Lagatron v1.1.1** from the **Android Play Store Link** and keep it installed for at least **14 days**.
+3. Install or update to **Lagatron v1.2.0** from the **Android Play Store Link** and keep it installed for at least **14 days**.
 4. Open the app across multiple days to try core features: start the floating ping HUD, switch DNS presets or enter a custom host, toggle **Lock Overlay Position**, **Theme Mode**, and **Display Mode**, and test **Block Overlay in Apps**.
 5. Leave **private beta feedback** on the Google Play listing sharing how it performs on your device. Drop a screenshot in the group and we will test your app in return.
 
@@ -55,9 +55,9 @@ Grab the latest pre-built binaries from the [GitHub Releases page](https://githu
 
 | Platform | Download | Requirements | Size |
 | :--- | :--- | :--- | :--- |
-| **Android** | [`Lagatron-v1.1.1.apk`](https://github.com/medusko/Lagatron/releases/download/v1.1.1/Lagatron-v1.1.1.apk) | Android 8.0+ (API 26 to Android 16+) | **3.1 MB** |
-| **macOS (DMG)** | [`Lagatron-macOS-v1.1.1.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.1.1/Lagatron-macOS-v1.1.1.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.5 MB** |
-| **macOS (ZIP)** | [`Lagatron-macOS-v1.1.1.zip`](https://github.com/medusko/Lagatron/releases/download/v1.1.1/Lagatron-macOS-v1.1.1.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **2.1 MB** |
+| **Android** | [`Lagatron-v1.2.0.apk`](https://github.com/medusko/Lagatron/releases/download/v1.2.0/Lagatron-v1.2.0.apk) | Android 8.0+ (API 26 to Android 16+) | **3.1 MB** |
+| **macOS (DMG)** | [`Lagatron-macOS-v1.2.0.dmg`](https://github.com/medusko/Lagatron/releases/download/v1.2.0/Lagatron-macOS-v1.2.0.dmg) | macOS 13.0+ (Ventura / Sonoma / Sequoia+) | **2.5 MB** |
+| **macOS (ZIP)** | [`Lagatron-macOS-v1.2.0.zip`](https://github.com/medusko/Lagatron/releases/download/v1.2.0/Lagatron-macOS-v1.2.0.zip) | macOS 13.0+ (`Lagatron.app` bundle) | **2.1 MB** |
 
 ## Features (Android & macOS Parity)
 
@@ -91,7 +91,7 @@ Grab the latest pre-built binaries from the [GitHub Releases page](https://githu
 - **ICMP Ping with Automatic TCP Fallback**:
   - Native system ICMP `ping` with port affinity and DNS caching, automatically falling back to TCP handshake latency measurement (`53`, `443`, `80`) on networks that block ICMP packets.
 - **Adaptive Themes & Auto-Start**:
-  - Switch between **Dark Mode** (`#101216`) and **Warm Cream Light Mode** (`#F6F1E8`).
+  - Switch between **System Default**, **Dark Mode** (`#101216`), **Dark OLED Mode** (`#000000` pure black), and **Warm Cream Light Mode** (`#F6F1E8`).
   - **Start on Boot** (Android) / **Start at Login** (macOS).
 
 ## macOS Menu Bar & HUD Edition (`macos/`)
@@ -110,7 +110,7 @@ brew install --cask medusko/tap/lagatron
 ```
 
 #### Option 2: Pre-built DMG / ZIP
-Download `Lagatron-macOS-v1.1.1.dmg` from [GitHub Releases](https://github.com/medusko/Lagatron/releases), mount the DMG, and drag `Lagatron.app` into `/Applications`.
+Download `Lagatron-macOS-v1.2.0.dmg` from [GitHub Releases](https://github.com/medusko/Lagatron/releases), mount the DMG, and drag `Lagatron.app` into `/Applications`.
 
 #### Option 3: Build from Source
 ```bash

@@ -22,7 +22,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,7 +30,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import com.medusko.lagatron.data.AppPreferences
 import com.medusko.lagatron.data.PingHistoryRepository
@@ -258,26 +256,15 @@ class MainActivity : ComponentActivity() {
             }
 
             val systemInDark = isSystemInDarkTheme()
+            val isOledBlack = themeMode == ThemeMode.OLED
             val effectiveDark = when (themeMode) {
                 ThemeMode.SYSTEM -> systemInDark
-                ThemeMode.DARK -> true
+                ThemeMode.DARK, ThemeMode.OLED -> true
                 ThemeMode.LIGHT -> false
             }
             isDarkMode = effectiveDark
 
-            SideEffect {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                    @Suppress("DEPRECATION")
-                    window.statusBarColor = if (effectiveDark) {
-                        android.graphics.Color.parseColor("#15181E")
-                    } else {
-                        android.graphics.Color.parseColor("#F8F9FA")
-                    }
-                }
-                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !effectiveDark
-            }
-
-            LagatronTheme(darkTheme = effectiveDark) {
+            LagatronTheme(darkTheme = effectiveDark, oledBlack = isOledBlack) {
                 MainScreen(
                     isRunning = isRunning,
                     isDarkMode = effectiveDark,
@@ -309,7 +296,7 @@ class MainActivity : ComponentActivity() {
                     isDeviceLandscape = isDeviceLandscape,
                     activeHost = prefs.getActiveHost(),
                     onToggleTheme = {
-                        val next = if (effectiveDark) ThemeMode.LIGHT else ThemeMode.DARK
+                        val next = themeMode.nextQuickToggle(systemInDark)
                         themeMode = next
                         prefs.themeMode = next
                     },

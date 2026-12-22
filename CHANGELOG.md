@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v1.2.0] - 2026-12-21
+
+### ✨ New Features & Cross-Platform Parity
+- **Pure Black Dark OLED Theme Mode (Android Build 14 / macOS Build 8)**:
+  - Added a new **Dark OLED** theme mode (`#000000` pure black background and card surfaces, `#0D1016` recessed containers, crisp `#222631` hairline borders, and zero Material 3 tonal tinting) for maximum AMOLED/OLED power savings alongside **System Default**, **Dark**, and **Light** palettes.
+  - Updated the top-bar quick theme button on Android and macOS to cycle smoothly across **Dark**, **Dark OLED**, and **Light** modes.
+  - Unified system status bar, navigation bar, and About dialog contact card surfaces across all four appearance modes.
+- **Repository Branch & Release Engineering Alignment**:
+  - Standardized branch topology on `production` (active release development) and `main` (public releases), pruning legacy RC branches.
+
+#### Downloads:
+- 📱 **Android APK**: `Lagatron-v1.2.0.apk`
+- 🍎 **macOS DMG**: `Lagatron-macOS-v1.2.0.dmg`
+- 🍏 **macOS ZIP**: `Lagatron-macOS-v1.2.0.zip`
+
+---
+
 ## [v1.1.1] - 2026-12-13
 
 ### 🔄 Closed Testing & Release Maintenance

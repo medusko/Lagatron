@@ -142,9 +142,22 @@ public final class AppPreferences: ObservableObject {
 
     public var effectiveIsDarkMode: Bool {
         switch themeMode {
-        case .dark: return true
+        case .dark, .oled: return true
         case .light: return false
         case .system: return systemIsDark
+        }
+    }
+
+    public var effectiveIsOledMode: Bool {
+        themeMode == .oled
+    }
+
+    public var nextQuickThemeMode: ThemeMode {
+        switch themeMode {
+        case .dark: return .oled
+        case .oled: return .light
+        case .light: return .dark
+        case .system: return systemIsDark ? .oled : .dark
         }
     }
 
@@ -244,7 +257,7 @@ public final class AppPreferences: ObservableObject {
     }
 
     public func toggleQuickTheme() {
-        themeMode = effectiveIsDarkMode ? .light : .dark
+        themeMode = nextQuickThemeMode
     }
 
     public func saveManualOverlayPosition(x: Int, y: Int) {

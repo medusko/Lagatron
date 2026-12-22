@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -159,67 +161,79 @@ fun MainScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Text(
-                            text = "Lagatron",
-                            fontWeight = FontWeight.Black,
-                            fontSize = 22.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = if (isRunning) PingGreen.copy(alpha = 0.15f) else PingRed.copy(alpha = 0.15f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (isRunning) PingGreen else PingRed
-                            )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                TopAppBar(
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            Text(
+                                text = "Lagatron",
+                                fontWeight = FontWeight.Black,
+                                fontSize = 22.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = if (isRunning) PingGreen.copy(alpha = 0.15f) else PingRed.copy(alpha = 0.15f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (isRunning) PingGreen else PingRed
+                                )
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(if (isRunning) PingGreen else PingRed)
-                                )
-                                Text(
-                                    text = if (isRunning) "ACTIVE" else "STOPPED",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isRunning) PingGreen else PingRed
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isRunning) PingGreen else PingRed)
+                                    )
+                                    Text(
+                                        text = if (isRunning) "ACTIVE" else "STOPPED",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isRunning) PingGreen else PingRed
+                                    )
+                                }
                             }
                         }
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showAboutDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = "About Lagatron",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    IconButton(onClick = onToggleTheme) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Default.LightMode else Icons.Default.DarkMode,
-                            contentDescription = "Toggle Light/Dark Theme",
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
+                    },
+                    actions = {
+                        IconButton(onClick = { showAboutDialog = true }) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = "About Lagatron",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        val nextTheme = selectedTheme.nextQuickToggle(isDarkMode)
+                        val toggleIcon = when (nextTheme) {
+                            ThemeMode.OLED -> Icons.Default.Contrast
+                            ThemeMode.LIGHT -> Icons.Default.LightMode
+                            ThemeMode.DARK, ThemeMode.SYSTEM -> Icons.Default.DarkMode
+                        }
+                        IconButton(onClick = onToggleTheme) {
+                            Icon(
+                                imageVector = toggleIcon,
+                                contentDescription = "Switch to ${nextTheme.title} Theme",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    )
                 )
-            )
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
         },
         bottomBar = {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -772,7 +786,13 @@ private fun AboutLagatronDialog(
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = "• v1.1.1: Per-app overlay blocklist & touch pass-through lock",
+                                    text = "• v1.2.0: New Dark OLED pure #000000 theme for AMOLED power savings",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "• Per-app overlay blocklist & touch pass-through position lock",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -790,19 +810,13 @@ private fun AboutLagatronDialog(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• System, Dark, and Light themes with 9sp to 50sp font scaling",
+                                    text = "• System, Dark, Dark OLED, and Light themes with 8sp to 50sp font scaling",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "• Configurable Ping Frequency slider (0.5s to 60.0s) & 5px hold-to-nudge",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "• Full Android & macOS v1.1.1 feature, telemetry, and battery parity",
+                                    text = "• Full Android & macOS v1.2.0 feature, telemetry, and battery parity",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = MaterialTheme.colorScheme.onSurface
@@ -856,12 +870,12 @@ private fun AboutLagatronDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    color = Color(0xFF131B2E),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .border(
                                     width = 1.dp,
-                                    color = Color(0xFF22304E),
+                                    color = MaterialTheme.colorScheme.outline,
                                     shape = RoundedCornerShape(10.dp)
                                 )
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -875,14 +889,14 @@ private fun AboutLagatronDialog(
                                     text = "Website:",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF94A3B8),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.width(64.dp)
                                 )
                                 Text(
                                     text = "medusko.com",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8),
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
                                         uriHandler.openUri("https://medusko.com")
                                     }
@@ -896,14 +910,14 @@ private fun AboutLagatronDialog(
                                     text = "Support:",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF94A3B8),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.width(64.dp)
                                 )
                                 Text(
                                     text = "support@medusko.com",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8),
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
                                         uriHandler.openUri("mailto:support@medusko.com")
                                     }
@@ -917,14 +931,14 @@ private fun AboutLagatronDialog(
                                     text = "Social:",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF94A3B8),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.width(64.dp)
                                 )
                                 Text(
                                     text = "@meduskodev",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF38BDF8),
+                                    color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
                                         uriHandler.openUri("https://twitter.com/meduskodev")
                                     }
@@ -933,7 +947,7 @@ private fun AboutLagatronDialog(
                                     text = " (on Twitter)",
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Normal,
-                                    color = Color(0xFF94A3B8)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }

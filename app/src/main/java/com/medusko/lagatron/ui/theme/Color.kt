@@ -2,13 +2,19 @@ package com.medusko.lagatron.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Dark Palette
+// Dark Palette (Obsidian Slate)
 val DarkBackground = Color(0xFF101216)
 val DarkSurface = Color(0xFF191C23)
 val DarkSurfaceVariant = Color(0xFF222631)
 val DarkBorder = Color(0xFF2E3342)
 val DarkTextPrimary = Color(0xFFF1F3F8)
 val DarkTextSecondary = Color(0xFF9EA3B2)
+
+// Pure Black OLED Palette
+val OledBackground = Color(0xFF000000)
+val OledSurface = Color(0xFF000000)
+val OledSurfaceVariant = Color(0xFF0D1016)
+val OledBorder = Color(0xFF222631)
 
 // Light Palette (Warm Cream / Linen aesthetic)
 val LightBackground = Color(0xFFF6F1E8)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.Icon
@@ -51,13 +52,19 @@ fun ThemeModeSelector(
         ThemeOption(
             mode = ThemeMode.DARK,
             title = "Dark Mode",
-            description = "OLED dark backgrounds with vibrant latency indicators",
+            description = "Deep obsidian slate surfaces with vibrant latency indicators",
             icon = Icons.Default.DarkMode
+        ),
+        ThemeOption(
+            mode = ThemeMode.OLED,
+            title = "Dark OLED Mode",
+            description = "Pure #000000 black backgrounds and cards for AMOLED power savings",
+            icon = Icons.Default.Contrast
         ),
         ThemeOption(
             mode = ThemeMode.LIGHT,
             title = "Light Mode",
-            description = "High-contrast clean surfaces with preserved status bar icons",
+            description = "High-contrast warm linen surfaces with preserved status bar icons",
             icon = Icons.Default.LightMode
         )
     )

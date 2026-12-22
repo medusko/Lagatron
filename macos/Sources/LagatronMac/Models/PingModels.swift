@@ -82,6 +82,7 @@ public struct PingResult: Equatable {
 public enum ThemeMode: String, CaseIterable, Identifiable {
     case system = "SYSTEM"
     case dark = "DARK"
+    case oled = "OLED"
     case light = "LIGHT"
 
     public var id: String { rawValue }
@@ -90,14 +91,25 @@ public enum ThemeMode: String, CaseIterable, Identifiable {
         switch self {
         case .system: return "System Default"
         case .dark: return "Dark Mode"
+        case .oled: return "Dark OLED Mode"
         case .light: return "Light Mode"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .system: return "System"
+        case .dark: return "Dark"
+        case .oled: return "OLED"
+        case .light: return "Light"
         }
     }
 
     public var description: String {
         switch self {
         case .system: return "Automatically match macOS appearance"
-        case .dark: return "Deep slate dark palette"
+        case .dark: return "Deep obsidian slate dark palette"
+        case .oled: return "Pure #000000 black OLED palette"
         case .light: return "Warm linen light palette"
         }
     }
@@ -106,6 +118,7 @@ public enum ThemeMode: String, CaseIterable, Identifiable {
         switch self {
         case .system: return "circle.lefthalf.filled"
         case .dark: return "moon.fill"
+        case .oled: return "moon.stars.fill"
         case .light: return "sun.max.fill"
         }
     }
